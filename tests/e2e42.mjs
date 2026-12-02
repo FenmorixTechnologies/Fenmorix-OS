@@ -1,5 +1,5 @@
 // PIAL from CAD: agency found automatically, structure fires with unit arrivals -> 561, data sources panel. Run with
-// CAD_STATS_TEST_FILE=stats-fires.json CAD_STATS_UNITS_TEST_FILE=units-fires.json CAD_STATS_START=2026-11-01 CAD_STATS_START_DELAY_SECONDS=1
+// CAD_STATS_TEST_FILE=/home/claude/testrun/stats-fires.json CAD_STATS_UNITS_TEST_FILE=/home/claude/testrun/units-fires.json CAD_STATS_START=2026-11-01 CAD_STATS_START_DELAY_SECONDS=1 (full paths: the server runs in app/)
 import { chromium } from "/opt/npm-tools/node_modules/playwright/index.mjs";
 
 const BASE = "http://localhost:3077";
@@ -56,6 +56,8 @@ check("561 uses CAD unit arrivals: first engine 5 of 6, full complement 4 of 6",
 const fires = (await api("/api/pial/fires")).body;
 check("other agencies' units don't count as our first engine", fires.cadFire.list.every(f => f.firstEngineUnit === "EG613"));
 check("fire responses page data", fires.cadFire.incidents === 6 && fires.cadFire.list[0].first_engine_s === 360 && fires.cadFire.list[0].full_s === 600 && fires.cadFire.list[0].units.includes("LD618"), JSON.stringify(fires.cadFire.list[0]));
+check("worksheets filled from CAD: WORKING natures -> working, the rest non-working", fires.sheetStats.working === 2 && fires.sheetStats.nonWorking === 4 && fires.sheetStats.fromCad === 6
+  && fires.fires.filter(f => f.working).every(f => /WORKING/.test(f.nature)) && fires.fires.every(f => f.source === "CAD" && f.date && f.time), JSON.stringify(fires.sheetStats));
 await post("/api/pial/settings", { fullEngines: 1, fullLadders: 0 });
 const f2 = (await api("/api/pial/fires")).body;
 check("full complement rule is a setting", f2.cadFire.fullRule === "1 engine" && f2.cadFire.list[0].full_s === 360);
@@ -64,6 +66,10 @@ check("scorecard: where the numbers come from", /Where the numbers come from: \d
 await page.getByRole("button", { name: /^Fire responses/ }).first().click(); await settle();
 const ft = await page.getByRole("region", { name: "Structure fires from CAD" }).innerText();
 check("fire responses: structure fires from CAD table", /Structure fires from CAD \(6\)/.test(ft) && /EG613/.test(ft), ft.slice(0, 200));
+const wk = await page.getByRole("region", { name: "Working fires worksheet", exact: true }).innerText(), nw = await page.getByRole("region", { name: "Non-working fires worksheet" }).innerText();
+check("fire responses: worksheets show the CAD calls", (wk.match(/WORKING STRUCTURE FIRE/g) || []).length === 2 && (nw.match(/STRUCTURE FIRE/g) || []).length === 4 && !/WORKING/.test(nw), nw.slice(0, 200));
+await post("/api/pial/settings", { workingNatures: "NOTHING-MATCHES" });
+check("working natures is a setting", (await api("/api/pial/fires")).body.sheetStats.working === 0);
 check("no page errors", errors.length === 0, errors.join(" | "));
 console.log(results.join("\n")); console.log(`${results.filter(r => r.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);

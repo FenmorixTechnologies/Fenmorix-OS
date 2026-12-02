@@ -409,16 +409,18 @@ function Fires({ toast }) {
   const s = f.stats;
   const cols = [{ key: "date", label: "Date", fmt: fmtDay, csv: v => v }, { key: "time", label: "Time" }, { key: "incident", label: "Incident" }, { key: "type", label: "Comm/Res" },
     { key: "responders", label: "Responders", align: "right", fmt: v => (v === null ? "–" : dec(v)) }, { key: "first_engine_s", label: "First engine (s)", align: "right", fmt: v => (v === null ? "–" : <span style={{ color: v <= 320 ? C.ink : C.bad }}>{v}</span>), csv: v => v },
-    { key: "full_s", label: "Full complement (s)", align: "right", fmt: v => (v === null ? "–" : <span style={{ color: v <= 560 ? C.ink : C.bad }}>{v}</span>), csv: v => v }];
+    { key: "full_s", label: "Full complement (s)", align: "right", fmt: v => (v === null ? "–" : <span style={{ color: v <= 560 ? C.ink : C.bad }}>{v}</span>), csv: v => v },
+    { key: "nature", label: "Nature", fmt: v => v || "" }, { key: "source", label: "From" }];
+  const ws = f.sheetStats || s;
   const secCell = lim => v => (v === null ? "–" : <span style={{ color: v <= lim ? C.ink : C.bad }}>{v}</span>);
   const cadCols = [{ key: "received", label: "Received", fmt: v => new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }), csv: v => v },
-    { key: "incident", label: "Incident" }, { key: "nature", label: "Nature" }, { key: "units", label: "Units", fmt: v => v.join(" "), csv: v => v.join(" ") },
+    { key: "incident", label: "Incident" }, { key: "nature", label: "Nature" }, { key: "working", label: "Worksheet", fmt: v => (v ? "Working" : "Non-working"), csv: v => (v ? "Working" : "Non-working") }, { key: "units", label: "Units", fmt: v => v.join(" "), csv: v => v.join(" ") },
     { key: "firstEngineUnit", label: "First engine" }, { key: "first_engine_s", label: "First engine (s)", align: "right", fmt: secCell(320), csv: v => v },
     { key: "full_s", label: "Full complement (s)", align: "right", fmt: secCell(560), csv: v => v }, { key: "inReports", label: "In fire reports", fmt: v => (v ? "yes" : ""), csv: v => (v ? "yes" : "") }];
   const tile = (l, v, sub) => <div style={{ ...cardStyle, margin: 0, padding: "12px 14px" }}><div style={{ fontSize: 11.5, fontWeight: 800, color: C.soft, textTransform: "uppercase" }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 12.5, color: C.soft }}>{sub}</div></div>;
   return <>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 14 }}>
-      {tile("Structure fire alarms", int(s.alarms), `${s.working} working · ${s.nonWorking} non-working`)}
+      {tile("Structure fire alarms", int(ws.alarms), `${ws.working} working · ${ws.nonWorking} non-working${ws.fromCad ? ` · ${ws.fromCad} from CAD` : ""}`)}
       {tile("Avg responders, working fires", s.avgResponders === null ? "–" : dec(s.avgResponders), "minimum criteria: 4")}
       {tile("First engine ≤ 320 s", s.p320 === null ? "–" : pctTxt(s.p320), `${s.firstEngine} with times · standard 90%`)}
       {tile("Full complement ≤ 560 s", s.p560 === null ? "–" : pctTxt(s.p560), `${s.full} with times · standard 90%`)}
@@ -427,14 +429,14 @@ function Fires({ toast }) {
       {f.cadFire && !f.cadFire.error && tile("CAD: full complement ≤ 560 s", f.cadFire.p560 === null ? "–" : pctTxt(f.cadFire.p560), `${f.cadFire.full} fires · ${f.cadFire.fullRule}`)}
     </div>
     {f.cadFire && !f.cadFire.error && <section style={cardStyle} aria-label="Structure fires from CAD">
-      <H sub={`Every ${f.cadFire.agency} call whose nature is a structure fire (Settings), with our units' arrivals from CAD. Seconds are from the first unit assigned. Fire reports, when imported, still decide working/non-working and responders, and are used first for 561.`}
+      <H sub={`Every ${f.cadFire.agency} call whose nature is a structure fire (Settings), with our units' arrivals from CAD. Seconds are from the first unit assigned. Natures matching "${f.workingNatures || "WORKING"}" (Settings) go on the working fires worksheet, the rest on the non-working one. Fire reports, when imported, decide for their incidents and give responders, and are used first for 561.`}
         right={<button type="button" style={btn("outline")} onClick={() => downloadCsv("Structure fires from CAD", cadCols, f.cadFire.list)}><Download size={14} /> CSV</button>}>Structure fires from CAD ({f.cadFire.incidents})</H>
       <DataTable label="Structure fires from CAD" rows={f.cadFire.list.map(x => ({ ...x, _key: x.incident }))} columns={cadCols} maxHeight={420} />
     </section>}
     {f.cadFire?.error && <div style={{ ...cardStyle, color: C.bad }}>CAD structure fires: {f.cadFire.error}</div>}
     {[["Working fires worksheet", true], ["Non-working fires worksheet", false]].map(([title, w]) => { const rows = f.fires.filter(x => x.working === w); return (
       <section key={title} style={cardStyle} aria-label={title}>
-        <H sub={w ? "Hose pulled and water used. PIAL asks for the 20 most recent in the graded year." : "Alarm activations, smells of smoke, out on arrival… PIAL asks for the 20 most recent."}
+        <H sub={(w ? "Hose pulled and water used. PIAL asks for the 20 most recent in the graded year." : "Alarm activations, smells of smoke, out on arrival… PIAL asks for the 20 most recent.") + " Imported fire reports plus every other structure fire from CAD (by its nature)."}
           right={<button type="button" style={btn("outline")} onClick={() => downloadCsv(title, cols, rows)}><Download size={14} /> CSV</button>}>{title}</H>
         <DataTable label={title} rows={rows.map(x => ({ ...x, _key: x.incident }))} columns={cols} maxHeight={420} />
       </section>); })}
@@ -510,7 +512,7 @@ function Imports({ toast, reload }) {
 // ---- Settings ---------------------------------------------------------------------------------------
 function Settings({ data, toast, reload }) {
   const s = data.settings;
-  const [f, setF] = useState(() => ({ year: s.year, scoreMode: s.scoreMode, alarmMeasure: s.alarmMeasure, trainingSource: s.trainingSource || "pial", cadAgency: s.cadAgency, fireNatures: s.fireNatures, structureNatures: s.structureNatures,
+  const [f, setF] = useState(() => ({ year: s.year, scoreMode: s.scoreMode, alarmMeasure: s.alarmMeasure, trainingSource: s.trainingSource || "pial", cadAgency: s.cadAgency, fireNatures: s.fireNatures, structureNatures: s.structureNatures, workingNatures: s.workingNatures,
     engineUnits: s.engineUnits, ladderUnits: s.ladderUnits, fullEngines: s.fullEngines, fullLadders: s.fullLadders,
     targets: { ...s.targets }, aerialRequiredFt: s.aerialRequiredFt, ppe: s.ppe ?? "", minimum: { ...s.minimum }, baseline: { ...s.baseline } }));
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
@@ -545,6 +547,7 @@ function Settings({ data, toast, reload }) {
         <option value="">(not set)</option>{data.agencies.map(a => <option key={a.agency} value={a.agency}>{a.agency} ({int(a.n)})</option>)}</select></label>
       <label style={label}>Calls counted for alarm processing: fire, EMS and rescue (pattern, | between words; "." = every call for the agency)<input aria-label="Fire natures" style={inputStyle} value={f.fireNatures} onChange={e => set("fireNatures", e.target.value)} /></label>
       <label style={label}>Natures that are structure fires<input aria-label="Structure fire natures" style={inputStyle} value={f.structureNatures} onChange={e => set("structureNatures", e.target.value)} /></label>
+      <label style={label}>Of those, natures that are working fires (the rest are non-working)<input aria-label="Working fire natures" style={inputStyle} value={f.workingNatures || ""} placeholder="WORKING" onChange={e => set("workingNatures", e.target.value)} /></label>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <label style={{ ...label, flex: "1 1 220px" }}>Engine call signs (pattern)<input aria-label="Engine units" style={inputStyle} value={f.engineUnits} onChange={e => set("engineUnits", e.target.value)} /></label>
         <label style={{ ...label, flex: "1 1 220px" }}>Ladder / service call signs (pattern)<input aria-label="Ladder units" style={inputStyle} value={f.ladderUnits} onChange={e => set("ladderUnits", e.target.value)} /></label>

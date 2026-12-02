@@ -450,7 +450,9 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
 - CAD links (no migration): compute() picks the CAD agency automatically when unset (most common cad_incidents agency matching St. George /
   SGFD; `settings.cadAgencyAuto`). `cadFires(s, y)` = structure-fire calls (structureNatures) + cad_unit_responses for our units (cadstats
   `unitSettings()` pattern): first engine (settings.engineUnits regex) and full complement (fullEngines engines + fullLadders ladder/service by
-  settings.ladderUnits; default 2 + 1) in seconds from the incident's assigned_at. 561 order: fire reports (5+) > CAD unit arrivals (5+) >
+  settings.ladderUnits; default 2 + 1) in seconds from the incident's assigned_at. Fire responses worksheets (no migration, 12/2026): GET /fires `fires` = imported fire reports +
+  every other CAD structure fire (source "CAD"), working when the nature matches settings `workingNatures` (default "WORKING", e.g. "WORKING
+  STRUCTURE FIRE"); `sheetStats`, `reports` (reports only). fireStats / 561 / responders still come from fire reports only. 561 order: fire reports (5+) > CAD unit arrivals (5+) >
   CAD first unit on scene; full complement: fire reports > CAD units > road-mile estimate. `sources` (GET /api/pial) = "Where the numbers come
   from" panel on the Scorecard; GET /fires adds `cadFire` (list with inReports) for the "Structure fires from CAD" table. Tests: e2e42.mjs.
 

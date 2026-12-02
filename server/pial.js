@@ -195,6 +195,8 @@ export async function getSettings() {
     scoreMode: d.scoreMode === "actual" ? "actual" : "projected",
     cadAgency: txt(d.cadAgency, 60), fireNatures: txt(d.fireNatures, 300) || ".",
     structureNatures: txt(d.structureNatures, 300) || "STRUCTURE|BUILDING FIRE|RESIDENTIAL FIRE|COMMERCIAL FIRE|HOUSE FIRE",
+    // Of those, the natures CAD uses for a working fire ("WORKING STRUCTURE FIRE"); the rest go on the non-working worksheet
+    workingNatures: txt(d.workingNatures, 300) || "WORKING",
     targets: (({ t60, ...rest }) => ({ ...DEFAULT_TARGETS, ...rest }))(d.targets || {}), aerialRequiredFt: Number(d.aerialRequiredFt) || 100,
     baseline: d.baseline || {}, minimum: d.minimum || {}, ppe: d.ppe ?? null,
     // Which interval counts for alarm processing: "queue" = entered the dispatch queue -> alarm (FireWorks "SG Processing"),
@@ -278,7 +280,8 @@ async function cadMetrics(s, y) {
 async function cadFires(s, y) {
   if (!s.cadAgency) return null;
   try {
-    const inc = (await pool.query(`SELECT incident_id, incident_number, received_at, assigned_at, nature FROM cad_incidents
+    const inc = (await pool.query(`SELECT incident_id, incident_number, received_at, assigned_at, nature,
+        to_char(received_at, 'YYYY-MM-DD') AS day, to_char(received_at, 'HH24:MI') AS hm FROM cad_incidents
       WHERE source = 'cad' AND received_at >= $1::date AND received_at < $2::date + 1 AND agency = $3 AND nature ~* $4 AND assigned_at IS NOT NULL
       ORDER BY received_at DESC`, [y.start, y.end, s.cadAgency, s.structureNatures])).rows;
     const units = inc.length ? (await pool.query(`SELECT incident_id, unit, arrived_at FROM cad_unit_responses WHERE incident_id = ANY(string_to_array($1, chr(31)))`,
@@ -286,7 +289,7 @@ async function cadFires(s, y) {
     const { unitSettings } = await import("./cadstats.js");
     const ours = (await unitSettings()).pattern;
     const rx = v => { try { return v ? new RegExp(v, "i") : null; } catch { return null; } };
-    const oursRx = rx(ours), engRx = rx(s.engineUnits), ladRx = rx(s.ladderUnits);
+    const oursRx = rx(ours), engRx = rx(s.engineUnits), ladRx = rx(s.ladderUnits), workRx = rx(s.workingNatures);
     const by = new Map();
     for (const u of units) { if (oursRx && !oursRx.test(u.unit)) continue; (by.get(u.incident_id) || by.set(u.incident_id, []).get(u.incident_id)).push(u); }
     const secs = (a, b) => Math.round((new Date(a) - new Date(b)) / 1000);
@@ -297,7 +300,8 @@ async function cadFires(s, y) {
       const first = eng[0] || null;
       const done = eng.length >= s.fullEngines && lad.length >= s.fullLadders
         ? [eng[s.fullEngines - 1], s.fullLadders ? lad[s.fullLadders - 1] : null].filter(Boolean).reduce((m, u) => (new Date(u.arrived_at) > new Date(m.arrived_at) ? u : m)) : null;
-      return { incident: i.incident_number || i.incident_id, received: i.received_at, nature: i.nature, units: [...new Set(us.map(u => u.unit))],
+      return { incident: i.incident_number || i.incident_id, received: i.received_at, day: i.day, time: i.hm, nature: i.nature,
+        working: !!(workRx && workRx.test(i.nature || "")), units: [...new Set(us.map(u => u.unit))],
         firstEngineUnit: first?.unit || "", first_engine_s: first ? secs(first.arrived_at, i.assigned_at) : null, full_s: done ? secs(done.arrived_at, i.assigned_at) : null };
     });
     const fe = list.filter(x => x.first_engine_s !== null), fu = list.filter(x => x.full_s !== null);
@@ -1056,7 +1060,15 @@ export async function handlePial(req, res, parts, user, send, jsonBody, url) {
       WHERE alarm_date BETWEEN $1 AND $2 ORDER BY alarm_date DESC, alarm_time DESC`, [x.year.start, x.year.end])).rows;
     const cf = x.cadFire && !x.cadFire.error ? x.cadFire : null;
     const reported = new Set(fires.map(f => String(f.incident)));
-    return send(res, 200, { fires, stats: x.fireStats, cad: x.cad, cadFire: cf ? { ...cf, list: cf.list.map(f => ({ ...f, inReports: reported.has(String(f.incident)) })) } : x.cadFire,
+    // Worksheets: imported fire reports first (they decide working/non-working and responders); every other structure fire from
+    // CAD is added, working when its nature matches the working-fire natures (Settings), e.g. "WORKING STRUCTURE FIRE".
+    const sheet = [...fires.map(f => ({ ...f, source: "Fire report" })),
+      ...(cf ? cf.list.filter(f => !reported.has(String(f.incident))).map(f => ({ incident: f.incident, date: f.day, time: f.time, type: "", working: f.working,
+        responders: null, first_engine_s: f.first_engine_s, full_s: f.full_s, nature: f.nature, source: "CAD" })) : [])]
+      .sort((a, b) => `${b.date} ${b.time || ""}`.localeCompare(`${a.date} ${a.time || ""}`));
+    const sheetStats = { alarms: sheet.length, working: sheet.filter(f => f.working).length, nonWorking: sheet.filter(f => !f.working).length,
+      fromCad: sheet.filter(f => f.source === "CAD").length };
+    return send(res, 200, { fires: sheet, reports: fires, sheetStats, workingNatures: x.settings.workingNatures, stats: x.fireStats, cad: x.cad, cadFire: cf ? { ...cf, list: cf.list.map(f => ({ ...f, inReports: reported.has(String(f.incident)) })) } : x.cadFire,
       fullRule: `${x.settings.fullEngines} engines${x.settings.fullLadders ? ` + ${x.settings.fullLadders} ladder/service` : ""}` });
   }
   if (what === "roster" && req.method === "GET") {
@@ -1194,7 +1206,7 @@ export async function handlePial(req, res, parts, user, send, jsonBody, url) {
     if (b.scoreMode) next.scoreMode = b.scoreMode === "actual" ? "actual" : "projected";
     if (b.fullEngines !== undefined) next.fullEngines = Math.max(1, Math.min(6, Math.round(Number(b.fullEngines)) || 2));
     if (b.fullLadders !== undefined) next.fullLadders = Math.max(0, Math.min(4, Math.round(Number(b.fullLadders)) || 0));
-    for (const k of ["cadAgency", "fireNatures", "structureNatures", "engineUnits", "ladderUnits"]) if (b[k] !== undefined) {
+    for (const k of ["cadAgency", "fireNatures", "structureNatures", "workingNatures", "engineUnits", "ladderUnits"]) if (b[k] !== undefined) {
       const v = txt(b[k], 300);
       if (k !== "cadAgency" && v) { try { new RegExp(v, "i"); } catch { throw err(400, `"${v}" isn't a valid pattern.`); } if (risky(v)) throw err(400, `"${v}" is too complicated. Use plain words separated by |.`); }
       next[k] = v;
