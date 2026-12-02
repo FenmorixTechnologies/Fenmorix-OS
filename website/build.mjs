@@ -50,7 +50,9 @@ for (const [name, text] of [["index.html", html], ["404.html", notFound]])
 // ---- Pages beyond the home page (site/content.mjs words + parts/modules.js catalog, drawn by site/render.mjs)
 const { renderRoute, siteRoutes, topNav } = await import(path.join(dir, "site/render.mjs"));
 const cat = new Function(rd("parts/modules.js") + "\nreturn { SECTORS, GROUPS, MODULES, PRESETS };")();
+const SITE_CSS = rd("site/site.css") + "\n" + rd("site/nav.css");
 const D = {
+  cssv: (await import("node:crypto")).createHash("sha256").update(SITE_CSS).digest("hex").slice(0, 10),
   site: C.SITE_URL, demo: C.DEMO, beacon: BEACON, sitekey: C.TURNSTILE_SITEKEY, groups: cat.GROUPS, sectors: Object.fromEntries(Object.entries(cat.SECTORS).map(([k, v]) => [k, { label: v.label, in: v.in }])),
   presets: cat.PRESETS, notes: C.MODULE_NOTES, industries: C.INDUSTRIES, pages: C.PAGES,
   modules: cat.MODULES.filter(m => !C.HIDDEN.includes(m.key)).map(m => {
@@ -97,7 +99,7 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www
 const renderCode = rd("site/render.mjs").replace(/^export /gm, "");
 const region = `// ---- generated site start (website/build.mjs; edit site/*.mjs, site/site.css, parts/modules.js)
 const SITE = ${JSON.stringify(D)};
-const CSS = ${JSON.stringify(rd("site/site.css") + "\n" + rd("site/nav.css"))};
+const CSS = ${JSON.stringify(SITE_CSS)};
 const SITEMAP = '${sitemap}';
 ${renderCode}
 // ---- generated site end`;

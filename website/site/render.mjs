@@ -36,7 +36,7 @@ function shell(D, { path, title, desc, crumbs, h1, lead, kicker, body, cta = tru
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="${FONTS}" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="${FONTS}" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=${D.cssv || ""}">
 ${head}${D.beacon || ""}
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>
 </head>
