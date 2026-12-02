@@ -213,7 +213,7 @@ function contactPage(D) {
 <h2>About the founder</h2>
 <p>My name is Michael Neucere, and I'm the owner of Fenmorix Technologies. I spent eight years in law enforcement and ten years in the fire service, and I've worked everything from the dispatch console to management.</p>
 <p>In every one of those jobs I saw the same thing: good people losing hours to paper forms, spreadsheets and systems that don't talk to each other. The schedule lives in one place, purchasing in another, training records in a third, and nobody has the whole picture when it matters.</p>
-<p>Fenmorix OS grew out of that. Each part of it started as a problem I needed to solve on the job. The goal is one secure system that gives that time back to the people doing the work.</p>
+<p>Fenmorix OS grew out of that: a modular operating system for the whole organization, where every module started as a problem I needed to solve on the job. You switch on the modules you need, and they all work together in one secure system that gives that time back to the people doing the work.</p>
 </div>
 </div>
 <form id="contact-form" class="site-form" novalidate>
