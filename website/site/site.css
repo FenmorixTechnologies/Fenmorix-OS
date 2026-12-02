@@ -72,6 +72,7 @@ footer .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170
 footer h2 { font: 700 15px/1.2 var(--body); color: var(--white); margin: 0 0 10px; }
 footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 footer a { color: #B8C2CD; text-decoration: none; }
+footer address { font-style: normal; line-height: 1.6; }
 footer a:hover { color: var(--white); }
 footer .base { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; border-top: 1px solid #1B3147; padding-top: 20px; }
 footer .base img { height: 26px; width: auto; }
