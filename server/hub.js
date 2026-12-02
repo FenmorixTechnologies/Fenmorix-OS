@@ -166,12 +166,13 @@ async function websiteRequest(req, res, send, jsonBody) {
   const build = v.build && typeof v.build === "object" ? { sector: line(v.build.sector, 20), modules: (Array.isArray(v.build.modules) ? v.build.modules : []).slice(0, 40).map(x => line(x, 60)) } : null;
   const contact = { name, org, email, phone, ip: line(v.ip, 60), sector: build?.sector || "", modules: build?.modules || [] };
   const demo = v.kind === "demo";
-  const subject = demo ? `Demo request: ${org}` : `Feature idea: ${line(idea.split(/\n/)[0], 90)}`;
+  const contactMsg = v.kind === "contact";
+  const subject = demo ? `Demo request: ${org}` : contactMsg ? `Website message: ${org}` : `Feature idea: ${line(idea.split(/\n/)[0], 90)}`;
   const t = (await pool.query("INSERT INTO portal_tickets (client_id, subject, priority, opened_by_name, source, contact) VALUES (NULL, $1, 'normal', $2, 'website', $3) RETURNING id, number",
     [subject, `${name} (${org})`, JSON.stringify(contact)])).rows[0];
   const extra = !demo && build?.modules?.length ? `\n\nBuilt on the website (${build.sector}): ${build.modules.join(", ")}` : "";
   await pool.query("INSERT INTO portal_posts (ticket_id, author, author_name, body) VALUES ($1, 'client', $2, $3)", [t.id, `${name} (${org})`, idea + extra]);
   await pool.query(`INSERT INTO audit_log (actor_id, actor_name, actor_role, module, action, detail) VALUES (NULL, $1, 'Website', 'Client portal', $3, $2)`,
-    [`${name} (${org})`, `#${t.number} ${email}`, demo ? "Demo request from the website" : "Feature idea from the website"]);
+    [`${name} (${org})`, `#${t.number} ${email}`, demo ? "Demo request from the website" : contactMsg ? "Message from the website" : "Feature idea from the website"]);
   return send(res, 200, { ok: true, number: t.number });
 }

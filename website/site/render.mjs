@@ -61,7 +61,7 @@ ${cta ? `<section class="cta"><div class="wrap"><h2>See it with your own organiz
 <div class="cols">
 <div><h2>Solutions</h2><ul>${ind}</ul></div>
 <div><h2>Product</h2><ul><li><a href="/modules">All modules</a></li><li><a href="/#build">Build your system</a></li><li><a href="/security">Security</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/hosting">Hosting</a></li></ul></div>
-<div><h2>Company</h2><ul><li><a href="/partners/avexon">Avexon partnership</a></li><li><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></li><li><a href="https://portal.fenmorix.com">Client login</a></li></ul></div>
+<div><h2>Company</h2><ul><li><a href="/partners/avexon">Avexon partnership</a></li><li><a href="/contact">Contact us</a></li><li><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></li><li><a href="https://portal.fenmorix.com">Client login</a></li></ul></div>
 <div><h2>Mailing address</h2><address>Fenmorix Technologies, LLC<br>PO Box 77123<br>Baton Rouge, LA 70879</address></div>
 </div>
 <div class="base"><img src="/assets/logo.png" width="450" height="102" alt="Fenmorix Technologies"><span>© Fenmorix Technologies, LLC</span></div>
@@ -81,7 +81,7 @@ export function menuGroups(D) {
   ];
 }
 // Plain links beside the dropdowns (and their own group in the phone menu).
-const TOP_LINKS = [["Email us", "mailto:michael@fenmorix.com"], ["Client login", "https://portal.fenmorix.com"], ["Staff login", "https://office.fenmorix.com"]];
+const TOP_LINKS = [["Contact us", "/contact"], ["Client login", "https://portal.fenmorix.com"], ["Staff login", "https://office.fenmorix.com"]];
 export function topNav(D, active) {
   const groups = menuGroups(D);
   const cur = h => (h === active ? ' aria-current="page"' : "");
@@ -152,7 +152,7 @@ function demoPage(D) {
 <p>If you built your system on the <a href="/#build">home page</a>, the modules you switched on are filled in below.</p>
 <p>Prefer email? Write to <a href="mailto:michael@fenmorix.com?subject=${encodeURIComponent("Fenmorix OS demo")}">michael@fenmorix.com</a>.</p>
 </div>
-<form id="demo-form" novalidate>
+<form id="demo-form" class="site-form" novalidate>
 <div class="f2"><label>Your name<input name="name" autocomplete="name" required></label><label><span>Your title <span class="opt">(optional)</span></span><input name="title" autocomplete="organization-title"></label></div>
 <label>Organization<input name="org" autocomplete="organization" required></label>
 <div class="f2"><label>Email<input name="email" type="email" autocomplete="email" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" required></label></div>
@@ -200,14 +200,73 @@ function demoPage(D) {
     body, cta: false, active: "/demo", head: `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n` });
 }
 
+// Contact us: address, email, a short note from the founder, and a form that posts to /api/idea with kind "contact".
+function contactPage(D) {
+  const body = `<section><div class="wrap demo-grid">
+<div>
+<div class="contact-card">
+<img src="/assets/logo.png" width="450" height="102" alt="Fenmorix Technologies">
+<div><h2>Mailing address</h2><address>Fenmorix Technologies, LLC<br>PO Box 77123<br>Baton Rouge, LA 70879</address></div>
+<div><h2>Email</h2><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></div>
+</div>
+<div class="prose founder">
+<h2>About the founder</h2>
+<p>My name is Michael Neucere, and I'm the owner of Fenmorix Technologies. I spent eight years in law enforcement and ten years in the fire service, and I've worked everything from the dispatch console to management.</p>
+<p>In every one of those jobs I saw the same thing: good people losing hours to paper forms, spreadsheets and systems that don't talk to each other. The schedule lives in one place, purchasing in another, training records in a third, and nobody has the whole picture when it matters.</p>
+<p>Fenmorix OS grew out of that. Each part of it started as a problem I needed to solve on the job. The goal is one secure system that gives that time back to the people doing the work.</p>
+</div>
+</div>
+<form id="contact-form" class="site-form" novalidate>
+<h2>Send us a message</h2>
+<label>Name<input name="name" autocomplete="name" required></label>
+<label>Organization or business<input name="org" autocomplete="organization" required></label>
+<div class="f2"><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" required></label></div>
+<label>Message<textarea name="message" rows="7" required></textarea></label>
+<label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+<div class="cf-turnstile" data-sitekey="${esc(D.sitekey)}" data-theme="light"></div>
+<div class="send"><button class="btn btn-fire" type="submit">Send message</button><p id="contact-status" role="status" aria-live="polite"></p></div>
+</form>
+</div></section>
+<script>
+(() => {
+  const f = document.getElementById("contact-form"), st = document.getElementById("contact-status");
+  const say = (t, c) => { st.textContent = t; st.className = c || ""; };
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f)), bad = [];
+    for (const [k, label] of [["name", "your name"], ["org", "your organization or business"], ["email", "your email address"], ["phone", "your phone number"], ["message", "your message"]]) {
+      const val = String(v[k] || "").trim();
+      const wrong = !val || (k === "email" && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(val)) || (k === "phone" && val.replace(/\\D/g, "").length < 7);
+      f.elements[k].setAttribute("aria-invalid", wrong ? "true" : "false"); if (wrong) bad.push(label);
+    }
+    if (bad.length) { say("Please fill in " + bad.join(", ").replace(/, ([^,]*)$/, " and $1") + ".", "bad"); f.querySelector('[aria-invalid="true"]').focus(); return; }
+    const token = (f.querySelector('[name="cf-turnstile-response"]') || {}).value || "";
+    const btn = f.querySelector("button[type=submit]"); btn.disabled = true; say("Sending…");
+    try {
+      const r = await fetch("/api/idea", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, kind: "contact", token }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "It didn't go through.");
+      f.reset(); f.querySelectorAll("[aria-invalid]").forEach(x => x.removeAttribute("aria-invalid"));
+      say("Thank you. Your message reached us, and we'll get back to you at the email you gave.", "ok");
+    } catch (err) { say(err.message + " You can also email michael@fenmorix.com.", "bad"); }
+    finally { btn.disabled = false; if (window.turnstile) try { window.turnstile.reset(); } catch (e) {} }
+  });
+})();
+</script>`;
+  return shell(D, { path: "/contact", title: "Contact us | Fenmorix Technologies", desc: "Contact Fenmorix Technologies, the Baton Rouge company behind Fenmorix OS: mailing address, email, and a form to send us a message.",
+    crumbs: [["Contact us", "/contact"]], h1: "Contact us", lead: "Questions about Fenmorix OS, pricing or a partnership? Send a message and we'll get back to you.",
+    body, cta: false, active: "/contact", head: `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n` });
+}
+
 export function siteRoutes(D) {
-  return ["/modules", "/demo", ...D.modules.map(m => `/modules/${m.slug}`), ...D.industries.map(i => `/solutions/${i.slug}`),
+  return ["/modules", "/demo", "/contact", ...D.modules.map(m => `/modules/${m.slug}`), ...D.industries.map(i => `/solutions/${i.slug}`),
     ...Object.entries(D.pages).map(([k, p]) => p.path || "/" + k)];
 }
 
 export function renderRoute(path, D) {
   if (path === "/modules") return modulesIndex(D);
   if (path === "/demo") return demoPage(D);
+  if (path === "/contact") return contactPage(D);
   let m = path.match(/^\/modules\/([a-z0-9-]+)$/);
   if (m) { const mod = D.modules.find(x => x.slug === m[1]); return mod ? modulePage(D, mod) : null; }
   m = path.match(/^\/solutions\/([a-z0-9-]+)$/);
