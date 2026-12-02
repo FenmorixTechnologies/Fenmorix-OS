@@ -97,6 +97,8 @@ footer .base img { height: 26px; width: auto; }
 .site-form button { cursor: pointer; }
 .contact-card { background: var(--navy); color: #B8C2CD; border-radius: 12px; padding: 28px; display: grid; gap: 18px; margin-bottom: 32px; }
 .contact-card img { width: 220px; height: auto; }
+.contact-card .flagship { margin: 0; line-height: 1.55; }
+.contact-card .os-logo img { width: 100%; max-width: 420px; display: block; }
 .contact-card h2 { color: var(--white); font: 700 15px/1.2 var(--body); margin: 0 0 6px; }
 .contact-card address { font-style: normal; line-height: 1.6; }
 .contact-card a { color: var(--white); }

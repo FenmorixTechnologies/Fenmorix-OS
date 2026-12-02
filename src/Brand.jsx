@@ -1,5 +1,5 @@
 // The product brand: emblem + italic "<ORG> / <WORD> <ACCENT> / <TAGLINE>" (St. George: "SGFD / NEXUS / MANAGEMENT SYSTEM";
-// Fenmorix OS: "<ORG> / FENMORIX OS / UNIFIED OPERATIONS PLATFORM", and its lockup image on the sign-in page).
+// Fenmorix OS: "<ORG> / FENMORIX OS / MODULAR OPERATING SYSTEM", and its lockup image on the sign-in page).
 //   size "small" - phone top bar        size "big" - desktop side bar
 //   size "splash" - sign-in page: big emblem with the title underneath. The emblem is three
 //                  stacked layers (art, lightning, fire ring): it flares in, the title rises, the

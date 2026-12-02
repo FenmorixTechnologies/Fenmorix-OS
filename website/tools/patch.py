@@ -22,7 +22,7 @@ for o in ops:
 out=[];pos=0
 for s,e,t in m: out.append(A[pos:s]); out.append(t); pos=e
 out.append(A[pos:]); assert ''.join(out)==B
-keep=[n for n in ['LOGO','FAV','AVX','FXW','PORTAL'] if re.search(r'^const %s = '%n,new,re.M)]
+keep=[n for n in ['LOGO','FAV','AVX','FXW','FXOS','PORTAL'] if re.search(r'^const %s = '%n,new,re.M)]
 for n in keep: assert c(old,n)==c(new,n), n
 tpl=new
 for n in ['HTML','OG']+keep:

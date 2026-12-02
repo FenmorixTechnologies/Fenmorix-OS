@@ -27,7 +27,7 @@ export function product() {
 }
 export const PRODUCTS = {
   nexus: { name: "Nexus", word: "NEXUS", wordAccent: "", tagline: "MANAGEMENT SYSTEM", vendor: "", copyright: "" },
-  fenmorix: { name: "Fenmorix OS", word: "FENMORIX", wordAccent: "OS", tagline: "UNIFIED OPERATIONS PLATFORM", vendor: "Fenmorix Technologies, LLC",
+  fenmorix: { name: "Fenmorix OS", word: "FENMORIX", wordAccent: "OS", tagline: "MODULAR OPERATING SYSTEM", vendor: "Fenmorix Technologies, LLC",
     copyright: `© ${new Date().getFullYear()} Fenmorix Technologies, LLC. All rights reserved.` },
 };
 // Saved branding (User Management › System › Branding): <SYSTEM_DIR>/branding/branding.json + branding/assets/, outside the app folder so

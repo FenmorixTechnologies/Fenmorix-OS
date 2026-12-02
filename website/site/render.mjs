@@ -206,6 +206,8 @@ function contactPage(D) {
 <div>
 <div class="contact-card">
 <img src="/assets/logo.png" width="450" height="102" alt="Fenmorix Technologies">
+<p class="flagship">Fenmorix Technologies, LLC is the home of our flagship product, Fenmorix OS: a modular operating system for public safety agencies, governments, businesses and schools.</p>
+<a class="os-logo" href="/modules"><img src="/assets/fenmorix-os.webp" width="720" height="139" alt="Fenmorix OS, modular operating system"></a>
 <div><h2>Mailing address</h2><address>Fenmorix Technologies, LLC<br>PO Box 77123<br>Baton Rouge, LA 70879</address></div>
 <div><h2>Email</h2><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></div>
 </div>

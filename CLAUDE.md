@@ -1362,6 +1362,11 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   Client login + Request a demo; phones: one Menu panel `#nm-all`), site/nav.css + site/nav.js shared by the home page (build.mjs fills
   <!--topnav--> in parts/body.html, <!--navcss--> / <!--navjs--> in shell.html) and every other page (CSS constant = site.css + nav.css,
   D.navjs inline). Mouse = opens on hover, Esc / outside click closes. The footer keeps the same links (search engines).
+- Contact page + OS logo (LIVE 12/02/2026, sha 58c97011...): /contact (render.mjs contactPage: logo, flagship line + Fenmorix OS logo
+  /assets/fenmorix-os.webp = worker constant FXOS, address, email, founder note, form posting /api/idea kind "contact"; hub.js labels it
+  "Website message: <org>" once the office runs this version). Top bar "Contact us" replaced "Email us". Fenmorix OS tagline is now
+  "MODULAR OPERATING SYSTEM" (server/brand.js; public/brand-fenmorix/brand-wordmark.png redrawn: old words painted out, Montserrat SemiBold
+  sheared 0.2, silver gradient). A big constant goes up through a scratch KV namespace in sha-checked pieces, then is inserted after FXW.
 - Email (11/28/2026): fenmorix.com mail is Microsoft 365 from GoDaddy (MX outlook, SPF "v=spf1 include:secureserver.net -all" = GoDaddy's
   documented value for 365, DMARC p=quarantine, 365 DKIM CNAMEs). Sending from the app = Amazon SES us-east-2 (account "Happy Path"
   344293002027): domain identity fenmorix.com (Easy DKIM 2048: three <token>._domainkey CNAMEs -> <token>.dkim.amazonses.com) + custom
