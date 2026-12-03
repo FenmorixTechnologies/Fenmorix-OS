@@ -134,7 +134,7 @@ const FEATURES = [["basic911", "Basic 911 (no Enhanced 911)", 0.3], ["enhanced91
   ["cadBasic", "Basic CAD", 0.15], ["cadMis", "CAD with management information system", 0.15], ["cadInterop", "CAD with interoperability", 0.15], ["gisAvl", "GIS / AVL", 0.45]];
 export const TRAINING_CATEGORIES = [["company", "Company training"], ["officer", "Officer training / continuing education"], ["driver", "Driver / operator (existing)"],
   ["new_driver", "New driver / operator"], ["hazmat", "Hazardous materials"], ["recruit", "Recruit (FF I / II)"], ["ims", "Incident management (NIMS / ICS)"],
-  ["other", "Not creditable (EMS, admin ...)"]];
+  ["facility", "Training facility hours only (FireWorks \"Facility (Drills)\")"], ["other", "Not creditable (EMS, admin ...)"]];
 
 // Equipment and their relative points (PIAL guide, pages 6-7). req = quantity needed for full points.
 export const EQUIPMENT = {
@@ -188,6 +188,8 @@ export function testInterval(dates, end) {
 
 // ---- Settings ---------------------------------------------------------------------------------------
 const DEFAULT_TARGETS = { facility: 18, company: 192, officerCe: 12, driver: 12, newDriver: 60, hazmat: 6, recruit: 240, minimum: 12, ifsacCompany: 45, t64: 90, t106: 95 };
+// "111, 112, 12*" -> the incident types whose response times count for 561 (blank type = an older import: counts)
+export const deployRe = s => new RegExp(`^(${String(s.deployTypes || "111").split(/[\s,;|]+/).filter(Boolean).map(c => c.replace(/[^0-9A-Za-z*]/g, "").replace(/\*/g, "\\w*")).filter(Boolean).join("|") || "111"})$`, "i");
 export async function getSettings() {
   const d = (await pool.query("SELECT data FROM pial_settings")).rows[0]?.data || {};
   return {
@@ -197,6 +199,8 @@ export async function getSettings() {
     structureNatures: txt(d.structureNatures, 300) || "STRUCTURE|BUILDING FIRE|RESIDENTIAL FIRE|COMMERCIAL FIRE|HOUSE FIRE",
     // Of those, the natures CAD uses for a working fire ("WORKING STRUCTURE FIRE"); the rest go on the non-working worksheet
     workingNatures: txt(d.workingNatures, 300) || "WORKING",
+    // Fire reports (FireWorks 1710): the incident types whose response times count for 561 deployment (PIAL's "1710 Report (111 Only)")
+    deployTypes: txt(d.deployTypes, 120) || "111",
     targets: (({ t60, ...rest }) => ({ ...DEFAULT_TARGETS, ...rest }))(d.targets || {}), aerialRequiredFt: Number(d.aerialRequiredFt) || 100,
     baseline: d.baseline || {}, minimum: d.minimum || {}, ppe: d.ppe ?? null,
     // Which interval counts for alarm processing: "queue" = entered the dispatch queue -> alarm (FireWorks "SG Processing"),
@@ -231,7 +235,7 @@ async function loadAll(s, y) {
     q("SELECT source, category FROM pial_category_map"),
     q("SELECT id, kind, subject, test_date::text AS d, passed, notes FROM pial_tests ORDER BY test_date DESC"),
     q("SELECT * FROM pial_apparatus ORDER BY lower(unit)"),
-    q(`SELECT incident, alarm_date::text AS d, alarm_time, prop_type, working, responders::float, first_engine_s, full_s FROM pial_fires
+    q(`SELECT incident, alarm_date::text AS d, alarm_time, prop_type, working, responders::float, first_engine_s, full_s, incident_type FROM pial_fires
        WHERE alarm_date BETWEEN $1 AND $2 ORDER BY alarm_date DESC, alarm_time DESC`, [y.start, y.end]),
   ]);
   const imsDocs = await q(`SELECT member_key, train_date::text AS d FROM pial_training WHERE train_date BETWEEN $1 AND $2`, [`${y.year - 4}-01-01`, y.end]);
@@ -323,15 +327,16 @@ function trainingModel(data, s, y, project) {
   const t = s.targets;
   const f = project && y.elapsed > 0 && y.elapsed < 1 ? 1 / y.elapsed : 1;      // projection factor for hour totals
   const active = data.members.filter(m => m.suppression && (!m.end_date || m.end_date >= y.start) && (!m.hire_date || m.hire_date <= y.end));
-  const byName = new Map(data.members.map(m => [m.name.toLowerCase(), m.key]));
+  const byName = new Map(data.members.map(m => [nameKey(m.name), m.key]));
   const per = new Map(active.map(m => [m.key, { m, company: 0, cbt: 0, outside: 0, facility: 0, officer: 0, driver: 0, new_driver: 0, hazmat: 0, recruit: 0, ims: 0, other: 0, total: 0, inhouseCompany: 0, months: {} }]));
   const unknownMembers = new Set();
   for (const r of data.training) {
-    const k = per.has(r.member_key) ? r.member_key : byName.get(String(r.member_name).toLowerCase());
+    const k = per.has(r.member_key) ? r.member_key : byName.get(nameKey(r.member_name)) || byName.get(nameKey(r.member_key));
     const p = per.get(k);
     if (!p) { unknownMembers.add(r.member_name || r.member_key); continue; }
     const cat = data.catmap.get(String(r.src || "").toLowerCase()) || guessCategory(r.src);
-    if (r.at_facility) p.facility += r.h;
+    if (r.at_facility || cat === "facility") p.facility += r.h;
+    if (cat === "facility") continue;              // FireWorks' "Facility (Drills)" subject: the same class is also listed under Company
     if (cat === "other") { p.other += r.h; continue; }
     p.total += r.h;
     if (cat === "company") {
@@ -430,12 +435,13 @@ export async function compute(opts = {}) {
   const inService = type => apparatus.filter(a => a.in_service && a.type === type);
   const avgEquip = list => (list.length ? list.reduce((x, a) => x + (a.equipment?.pct || 0), 0) / list.length : null);
   const fires = data.fires, working = fires.filter(f => f.working);
+  const dRx = deployRe(s), deploy = fires.filter(f => !f.incident_type || dRx.test(f.incident_type));   // 561 counts these incident types only
   const pctOf = (list, fn) => (list.length ? 100 * list.filter(fn).length / list.length : null);
   const fireStats = {
-    alarms: fires.length, working: working.length, nonWorking: fires.length - working.length,
+    alarms: fires.length, working: working.length, nonWorking: fires.length - working.length, deployTypes: s.deployTypes, deployCount: deploy.length,
     avgResponders: working.filter(f => f.responders !== null).length ? r2(working.filter(f => f.responders !== null).reduce((a, f) => a + f.responders, 0) / working.filter(f => f.responders !== null).length) : null,
-    firstEngine: fires.filter(f => f.first_engine_s !== null).length, p320: r2(pctOf(fires.filter(f => f.first_engine_s !== null), f => f.first_engine_s <= 320)),
-    full: fires.filter(f => f.full_s !== null).length, p560: r2(pctOf(fires.filter(f => f.full_s !== null), f => f.full_s <= 560)),
+    firstEngine: deploy.filter(f => f.first_engine_s !== null).length, p320: r2(pctOf(deploy.filter(f => f.first_engine_s !== null), f => f.first_engine_s <= 320)),
+    full: deploy.filter(f => f.full_s !== null).length, p560: r2(pctOf(deploy.filter(f => f.full_s !== null), f => f.full_s <= 560)),
   };
 
   const fpCov = await (async () => { try { return await (await import("./fireprev.js")).coverage(y.start, y.end); } catch { return null; } })();
@@ -519,7 +525,7 @@ export async function compute(opts = {}) {
       case "deployment": {
         const road = manual;
         let ae = null, src = "";
-        if (fireStats.firstEngine >= 5) { ae = fireStats.p320; src = `fire reports (${fireStats.firstEngine} fires)`; }
+        if (fireStats.firstEngine >= 5) { ae = fireStats.p320; src = `fire reports (${fireStats.firstEngine} fires, incident types ${fireStats.deployTypes})`; }
         else if (cadFire && !cadFire.error && cadFire.firstEngine >= 5) { ae = cadFire.p320; src = `CAD unit arrivals, first engine (${cadFire.firstEngine} structure fires)`; }
         else if (cad && !cad.error && cad.structure) { ae = cad.p320; src = `CAD first unit on scene (${cad.structure} structure fire calls)`; }
         let al = fireStats.full >= 5 ? fireStats.p560 : null;
@@ -722,6 +728,8 @@ export async function compute(opts = {}) {
 }
 
 const norm = h => String(h || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// One key per person whatever the name order: FireWorks reports write "Last First", rosters "First Middle Last"
+export const nameKey = n => String(n || "").toLowerCase().replace(/[^a-z ]+/g, " ").split(/\s+/).filter(w => w.length > 1 && !/^(jr|sr|ii|iii|iv)$/.test(w)).sort().join(" ");
 const normCamel = h => norm(String(h || "").replace(/([a-z])([A-Z])/g, "$1 $2"));
 export function parseDate(v) {
   const s = String(v || "").trim();
@@ -760,11 +768,11 @@ export const IMPORTS = {
   roster: { label: "Membership roster", fields: {
     employee_id: ["employee id", "emp id", "employee number", "employee no", "id", "member id", "personnel id"], name: ["name", "member", "member name", "full name", "personnel", "staffname", "staff name"],
     first: ["first", "first name"], last: ["last", "last name"], rank: ["rank"], position: ["position", "title", "job title", "assignment"],
-    rank_date: ["rank date", "date entered rank", "rank effective date", "promotion date", "date in rank"], hire_date: ["hire date", "hired", "start date", "date hired"],
+    rank_date: ["rank date", "date entered rank", "rank effective date", "promotion date", "date in rank", "assignment date"], hire_date: ["hire date", "hired", "start date", "date hired", "recruit date"],
     end_date: ["end date", "end of service", "separation date", "termination date", "inactive date"], shift: ["shift"],
-    officer: ["officer", "is officer"], driver: ["driver", "is driver", "driver operator"], driver_since: ["driver since", "driver date", "driver operator date"],
-    suppression: ["suppression", "fire suppression", "responds to fires"] }, need: [["name", "first"]],
-    help: "Everyone who was a member during the graded year (include people who left). Officers and drivers are flagged from Officer/Driver columns, or guessed from rank (Captain, Lieutenant, Chief / Driver, Engineer, Operator)." },
+    officer: ["officer", "is officer", "iso officer", "bc officer"], driver: ["driver", "is driver", "driver operator", "iso driver operator"], driver_since: ["driver since", "driver date", "driver operator date"],
+    suppression: ["suppression", "fire suppression", "responds to fires"], status: ["employment status", "status"], new_driver: ["new driver"], new_recruit: ["new recruit"] }, need: [["name", "first"]],
+    help: "Everyone who was a member during the graded year (include people who left). FireWorks' PIAL Departmental Roster (By Grading Year) works as is. Officers and drivers are flagged from Officer/Driver columns (ISO Officer, ISO Driver Operator), or guessed from rank (Captain, Lieutenant, Chief / Driver, Engineer, Operator); Employment Status decides who is suppression." },
   certs: { label: "Certifications", fields: {
     employee_id: ["employee id", "emp id", "employee number", "id", "member id"], name: ["name", "member", "member name", "full name", "staffname", "staff name", "staff"],
     title: ["certification", "cert", "certificate", "title", "course", "certification name", "certificatename", "certificate name"],
@@ -774,18 +782,20 @@ export const IMPORTS = {
     help: "One row per certification (FireWorks' Training Certification Progress report works as is: its \"PIAL -\" hour-requirement lines are skipped). IFSAC is detected from the title (FF I/II, Instructor, Driver/Operator, Aerial, Officer, HazMat) unless an IFSAC column says otherwise. Include NIMS / ICS-100 certificates (used for IMS credit)." },
   training: { label: "Training hours", fields: {
     employee_id: ["employee id", "emp id", "employee number", "id", "member id"], name: ["name", "member", "member name", "full name", "attendee", "staffname", "staff name"],
-    date: ["date", "training date", "class date", "start date"], hours: ["hours", "hrs", "credit hours", "duration", "training hours"],
-    category: ["category", "type", "training type", "training code", "class type", "code", "topic"], course: ["course", "class", "title", "subject", "description", "course title"],
-    facility: ["at facility", "training ground", "facility", "location", "site"], delivery: ["delivery", "method", "source", "provider", "delivery method"] },
+    date: ["date", "training date", "class date", "start date"], hours: ["hours", "hrs", "credit hours", "duration", "training hours", "certification hours"],
+    category: ["category", "type", "training type", "training code", "class type", "code", "topic", "subject"], course: ["course", "class", "title", "subject", "description", "course title"],
+    facility: ["at facility", "training ground", "facility", "location", "site"], delivery: ["delivery", "method", "source", "provider", "delivery method"],
+    certification: ["certification", "certificatename", "certificate name"], counts: ["counts towards certification"] },
     need: [["date"], ["hours"], ["employee_id", "name"]],
-    help: "One row per member per class. Re-importing replaces everything between the first and last date in the file. \"At facility\" = Y (or a location naming the training ground); Delivery = In-house / Virtual (interactive Zoom/Teams, full credit) / Online (self-paced CBT, max half of the monthly company target) / Outside (half credit)." },
+    help: "One row per member per class. FireWorks' PIAL Certification Hours Detailed works as is (its PIAL certifications only; the credited hours and the subject: Company, Facility (Drills), Officer, Driver, Hazmat, Recruit). Re-importing replaces everything between the first and last date in the file. \"At facility\" = Y (or a location naming the training ground); Delivery = In-house / Virtual (interactive Zoom/Teams, full credit) / Online (self-paced CBT, max half of the monthly company target) / Outside (half credit)." },
   fires: { label: "Structure fire incidents", fields: {
     incident: ["incident", "incident number", "incident no", "incident id", "run number"], date: ["date", "alarm date", "incident date"], time: ["time", "alarm time"],
-    type: ["type", "property type", "occupancy", "comm or res", "property use"], working: ["working", "working fire", "hose used", "water used"],
-    responders: ["responders", "personnel", "members responding", "firefighters", "off duty responders"],
-    first_engine: ["first engine seconds", "first engine", "first arrival seconds", "first arrival"], full: ["full complement seconds", "full complement", "full alarm seconds"] },
+    type: ["type", "property type", "occupancy", "comm or res", "type comm or res", "property use"], working: ["working", "working fire", "hose used", "water used"],
+    responders: ["responders", "personnel", "members responding", "firefighters"], offduty: ["on call volunteer", "off duty responders", "on call", "volunteers"],
+    first_engine: ["first engine seconds", "first engine", "first arrival seconds", "first arrival", "first supp response time"], full: ["full complement seconds", "full complement", "full alarm seconds", "full assign response time"],
+    incident_type: ["incident type", "incidenttype", "nfirs type", "neris type"], event: ["cad event type", "cadevent type", "event type", "nature"], cad: ["cad number", "cadnumber", "cad no"] },
     need: [["incident"], ["date"]],
-    help: "Every structure fire alarm in the graded area (working and non-working). Working = hose pulled and water used. Arrival times in seconds from dispatch (or m:ss). Re-importing updates by incident number." },
+    help: "Every fire alarm in the graded area (working and non-working). FireWorks' PIAL 1710 Report Detailed (response times, incident and CAD event types) and the PIAL - Alarm Response list (Comm/Res) work as is; importing both fills in each other. Working = hose pulled and water used: a Working column, else a CAD event type matching the working-fire natures (Settings). 561 uses the incident types in Settings (default 111). Arrival times in seconds from dispatch (or m:ss). Re-importing updates by incident number and keeps what a file leaves blank." },
   alarms: { label: "Alarm processing (FireWorks)", fields: {
     incident: ["cadnumber", "cad number", "cad no", "cad", "incident number", "incident no", "incident", "incident id", "run number"],
     date: ["incidentdate", "incident date", "date", "alarm date"], psap: ["psaptime", "psap time", "psap", "call received", "received", "received time", "call time"],
@@ -804,6 +814,11 @@ function mapHeaders(kind, header) {
   const spec = IMPORTS[kind].fields, idx = {};
   const h = header.map(norm), hc = header.map(normCamel);       // "StaffName" also matches "staff name"
   for (const [field, aliases] of Object.entries(spec)) { let i = h.findIndex(x => aliases.includes(x)); if (i < 0) i = hc.findIndex(x => aliases.includes(x)); if (i >= 0) idx[field] = i; }
+  // "Subject" then "Title" (FireWorks): the subject is the category, the title is the class
+  if (kind === "training" && idx.course !== undefined && idx.course === idx.category) {
+    const alt = h.findIndex((x, i) => i !== idx.category && ["title", "course", "course title", "class", "description"].includes(x));
+    if (alt >= 0) idx.course = alt; else delete idx.course;
+  }
   const missing = IMPORTS[kind].need.filter(alts => !alts.some(a => idx[a] !== undefined)).map(alts => alts.join(" or "));
   return { idx, missing };
 }
@@ -835,6 +850,8 @@ async function importRows(kind, fileName, input) {
 async function runImport(user, kind, fileName, input, preview, opts = {}) {
   if (!IMPORTS[kind]) throw err(404, "Unknown import.");
   const { rows: body, idx } = await importRows(kind, fileName, input);
+  const settingsNow = await getSettings(); opts = { year: settingsNow.year, ...opts };
+  const workRx = (() => { try { return new RegExp(settingsNow.workingNatures || "WORKING", "i"); } catch { return /WORKING/i; } })();
   if (!body.length) throw err(400, "That file has no data rows.");
   const rows = [null, ...body];
   const get = (r, f) => (idx[f] === undefined ? "" : String(r[idx[f]] ?? "").trim());
@@ -842,20 +859,23 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
   let progressRows = 0;
   const members = (await pool.query("SELECT key, name, employee_id FROM pial_members")).rows;
   const byEmp = new Map(members.filter(m => m.employee_id).map(m => [m.employee_id.toLowerCase(), m.key]));
-  const byName = new Map(members.map(m => [m.name.toLowerCase(), m.key]));
-  const memberKey = (emp, name) => (emp && byEmp.get(emp.toLowerCase())) || (name && byName.get(name.toLowerCase())) || (emp ? emp : name.toLowerCase());
+  const byName = new Map(members.map(m => [nameKey(m.name), m.key]));
+  const memberKey = (emp, name) => (emp && byEmp.get(emp.toLowerCase())) || (name && byName.get(nameKey(name))) || (emp ? emp : name.toLowerCase());
+  let notCounted = 0, dupes = 0;
+  const seenTraining = new Map();
   rows.slice(1).forEach((r, i) => {
     const line = i + 2;
     try {
       if (kind === "roster") {
-        const name = get(r, "name") || [get(r, "first"), get(r, "last")].filter(Boolean).join(" ");
+        const name = (get(r, "name") || [get(r, "first"), get(r, "last")].filter(Boolean).join(" ")).replace(/\s+/g, " ");
         if (!name) throw new Error("no name");
         const rank = get(r, "rank"), position = get(r, "position"), emp = get(r, "employee_id");
         out.push({ key: (emp || name.toLowerCase()).slice(0, 80), employee_id: emp.slice(0, 40), name: name.slice(0, 120), rank: rank.slice(0, 60), position: position.slice(0, 80),
           rank_date: parseDate(get(r, "rank_date")), hire_date: parseDate(get(r, "hire_date")), end_date: parseDate(get(r, "end_date")), shift: get(r, "shift").slice(0, 20),
           officer: hasBool(get(r, "officer")) ? parseBool(get(r, "officer")) : /captain|capt\b|lieutenant|\blt\b|chief|officer/i.test(`${rank} ${position}`),
           driver: hasBool(get(r, "driver")) ? parseBool(get(r, "driver")) : /driver|engineer|operator/i.test(`${rank} ${position}`),
-          driver_since: parseDate(get(r, "driver_since")), suppression: hasBool(get(r, "suppression")) ? parseBool(get(r, "suppression")) : true });
+          driver_since: parseDate(get(r, "driver_since")) || (parseBool(get(r, "new_driver")) ? `${opts.year}-01-01` : null),
+          suppression: hasBool(get(r, "suppression")) ? parseBool(get(r, "suppression")) : get(r, "status") ? /suppress|firefight|operations|volunteer/i.test(get(r, "status")) : true });
       } else if (kind === "certs") {
         const title = get(r, "title"); if (!title) throw new Error("no certification");
         // FireWorks' Certification Progress report tracks yearly hour requirements as "certificates" ("01 PIAL - Firefighter/Operator"):
@@ -869,13 +889,22 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
         out.push({ member_key: memberKey(emp, name).slice(0, 80), title: title.slice(0, 160), cert_date: parseDate(get(r, "cert_date")),
           ifsac: hasBool(get(r, "ifsac")) ? parseBool(get(r, "ifsac")) : IFSAC_RE.test(title) && !NOT_IFSAC_RE.test(title) });
       } else if (kind === "training") {
+        // FireWorks' Certification Hours Detailed: only the PIAL certifications' hours count (not Communications, EMS or the CRR ones),
+        // and a class credited to two PIAL certifications (Firefighter and Officer) is listed twice
+        const cert = get(r, "certification");
+        if (idx.certification !== undefined && (!/\bPIAL\b|\bISO\b/i.test(cert) || /\bCRR\b/i.test(cert))) { notCounted++; return; }
+        if (idx.counts !== undefined && /^(no|false|0)$/i.test(get(r, "counts"))) { notCounted++; return; }
         const date = parseDate(get(r, "date")); if (!date) throw new Error("bad date");
-        const hours = parseHours(get(r, "hours")); if (hours === null || hours < 0 || hours > 24) throw new Error("bad hours");
+        const hours = parseHours(get(r, "hours")); if (hours === null || hours < 0 || hours > 400) throw new Error("bad hours");
         const emp = get(r, "employee_id"), name = get(r, "name"); if (!emp && !name) throw new Error("no member");
-        const fac = get(r, "facility"), del = get(r, "delivery");
-        out.push({ member_key: memberKey(emp, name).slice(0, 80), member_name: name.slice(0, 120), train_date: date, hours, source_category: (get(r, "category") || get(r, "course")).slice(0, 120),
-          course: get(r, "course").slice(0, 200), at_facility: parseBool(fac) || /training (ground|center|facility|tower)|burn (building|tower)|drill (ground|tower)/i.test(fac),
-          delivery: /zoom|teams|google meet|webex|virtual|video ?conf|interactive/i.test(del) ? "inhouse" : /online|cbt|computer|web|target ?solutions|vector|self.?paced/i.test(del) ? "cbt" : /outside|external|lsu|state|other dept|other department/i.test(del) ? "outside" : "inhouse" });
+        const fac = get(r, "facility"), del = get(r, "delivery"), cat = get(r, "category");
+        const course = idx.course !== undefined && idx.course !== idx.category ? get(r, "course") : "";
+        const dk = `${nameKey(name) || emp}|${String(get(r, "date"))}|${course}|${cat.toLowerCase()}`;
+        if (seenTraining.has(dk)) { dupes++; const o = seenTraining.get(dk); if (hours > o.hours) o.hours = hours; return; }
+        const row = { member_key: memberKey(emp, name).slice(0, 80), member_name: name.slice(0, 120), train_date: date, hours, source_category: (cat || course).trim().slice(0, 120),
+          course: String(course).slice(0, 200), at_facility: parseBool(fac) || /training (ground|center|facility|tower)|burn (building|tower)|drill (ground|tower)/i.test(fac) || /^facility\b/i.test(cat.trim()),
+          delivery: /zoom|teams|google meet|webex|virtual|video ?conf|interactive/i.test(del) ? "inhouse" : /online|cbt|computer|web|target ?solutions|vector|self.?paced/i.test(del) ? "cbt" : /outside|external|lsu|state|other dept|other department/i.test(del) ? "outside" : "inhouse" };
+        seenTraining.set(dk, row); out.push(row);
       } else if (kind === "alarms") {
         const inc = String(get(r, "incident")).replace(/\.0$/, "");
         if (!inc) throw new Error("no CAD number");
@@ -888,11 +917,16 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
         if (proc === null && total === null) throw new Error("no processing time");
         out.push({ incident: inc.slice(0, 60), alarm_date: date, psap_at: psap, queued_at: queued, alarm_at: alarm, talk_s: talk, process_s: proc, total_s: total });
       } else if (kind === "fires") {
-        const inc = get(r, "incident"), date = parseDate(get(r, "date"));
+        const inc = get(r, "incident").replace(/\.0$/, ""), date = parseDate(get(r, "date"));
         if (!inc || !date) throw new Error("needs incident and date");
-        const t = get(r, "type");
-        out.push({ incident: inc.slice(0, 60), alarm_date: date, alarm_time: get(r, "time").slice(0, 8), prop_type: /^c|comm/i.test(t) ? "C" : /^r|res|dwell|house/i.test(t) ? "R" : t.slice(0, 2).toUpperCase(),
-          working: parseBool(get(r, "working")), responders: parseHours(get(r, "responders")), first_engine_s: parseSecs(get(r, "first_engine")), full_s: parseSecs(get(r, "full")) });
+        const ev = get(r, "event"), t = get(r, "type") || ev;
+        const tm = (get(r, "time").match(/(\d{1,2}:\d{2}(?::\d{2})?)/) || [])[1] || "";
+        // working: a Working column, else the CAD event type ("Working Structure Fire"), else unknown (kept from an earlier file)
+        const working = idx.working !== undefined ? parseBool(get(r, "working")) : ev ? workRx.test(ev) : null;
+        out.push({ incident: inc.slice(0, 60), alarm_date: date, alarm_time: tm.slice(0, 8),
+          prop_type: /^c\b|comm/i.test(t) ? "C" : /^r\b|res|dwell|house/i.test(t) ? "R" : idx.type !== undefined ? t.slice(0, 2).toUpperCase() : "",
+          working, responders: get(r, "responders") ? parseHours(get(r, "responders")) : null, first_engine_s: parseSecs(get(r, "first_engine")), full_s: parseSecs(get(r, "full")),
+          incident_type: get(r, "incident_type").replace(/\.0$/, "").slice(0, 20), event_type: ev.slice(0, 80), cad_number: get(r, "cad").replace(/\.0$/, "").slice(0, 40) });
       } else {
         const kraw = get(r, "type"), k = (KIND_RE.find(([re]) => re.test(kraw)) || [])[1];
         if (!k) throw new Error(`unknown type "${kraw}"`);
@@ -912,6 +946,12 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
     const dupes = out.length - best.size; out.splice(0, out.length, ...best.values());
     info = [progressRows ? `${progressRows} "PIAL -" or yearly hour-requirement line(s) skipped (training progress, not certifications)` : "",
       dupes ? `${dupes} repeated line(s) for the same person and certificate combined` : ""].filter(Boolean).join("; ");
+  }
+  if (kind === "training") info = [notCounted ? `${notCounted} line(s) for certifications that aren't PIAL training (Communications, EMS, CRR...) left out` : "",
+    dupes ? `${dupes} class(es) credited to two PIAL certifications counted once` : ""].filter(Boolean).join("; ");
+  if (kind === "fires" && out.length) {
+    const known = out.filter(x => x.working !== null);
+    info = `${out.length} alarm(s)${known.length ? `, ${known.filter(x => x.working).length} working` : ""}${out.some(x => x.incident_type) ? `; ${out.filter(x => deployRe(settingsNow).test(x.incident_type)).length} count for 561 (incident types ${settingsNow.deployTypes})` : ""}`;
   }
   if (preview) {
     const p = { preview: true, rows: out.length, skipped: errors.length, errors: errors.slice(0, 10), sample: out.slice(0, 8), columns: Object.keys(idx), info };
@@ -963,9 +1003,14 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
             talk_s = EXCLUDED.talk_s, process_s = EXCLUDED.process_s, total_s = EXCLUDED.total_s, import_id = EXCLUDED.import_id`, p);
       }
     } else if (kind === "fires") {
-      for (const x of out) await c.query(`INSERT INTO pial_fires (incident, alarm_date, alarm_time, prop_type, working, responders, first_engine_s, full_s) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT (incident) DO UPDATE SET alarm_date = $2, alarm_time = $3, prop_type = $4, working = $5, responders = $6, first_engine_s = $7, full_s = $8`,
-        [x.incident, x.alarm_date, x.alarm_time, x.prop_type, x.working, x.responders, x.first_engine_s, x.full_s]);
+      // a file fills in what it has and keeps the rest (the 1710 report has times and types, the Alarm Response list Comm/Res)
+      for (const x of out) await c.query(`INSERT INTO pial_fires (incident, alarm_date, alarm_time, prop_type, working, responders, first_engine_s, full_s, incident_type, event_type, cad_number)
+        VALUES ($1,$2,$3,$4,COALESCE($5, false),$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (incident) DO UPDATE SET alarm_date = $2, alarm_time = COALESCE(NULLIF($3, ''), pial_fires.alarm_time), prop_type = COALESCE(NULLIF($4, ''), pial_fires.prop_type),
+          working = COALESCE($5, pial_fires.working), responders = COALESCE($6, pial_fires.responders), first_engine_s = COALESCE($7, pial_fires.first_engine_s),
+          full_s = COALESCE($8, pial_fires.full_s), incident_type = COALESCE(NULLIF($9, ''), pial_fires.incident_type), event_type = COALESCE(NULLIF($10, ''), pial_fires.event_type),
+          cad_number = COALESCE(NULLIF($11, ''), pial_fires.cad_number)`,
+        [x.incident, x.alarm_date, x.alarm_time, x.prop_type, x.working, x.responders, x.first_engine_s, x.full_s, x.incident_type, x.event_type, x.cad_number]);
     } else {
       for (const x of out) {
         const dup = await c.query("SELECT 1 FROM pial_tests WHERE kind = $1 AND lower(subject) = lower($2) AND test_date = $3", [x.kind, x.subject, x.test_date]);
@@ -1056,10 +1101,13 @@ export async function handlePial(req, res, parts, user, send, jsonBody, url) {
   }
   if (what === "fires" && req.method === "GET") {
     const x = await compute();
-    const fires = (await pool.query(`SELECT incident, alarm_date::text AS date, alarm_time AS time, prop_type AS type, working, responders::float, first_engine_s, full_s FROM pial_fires
-      WHERE alarm_date BETWEEN $1 AND $2 ORDER BY alarm_date DESC, alarm_time DESC`, [x.year.start, x.year.end])).rows;
+    const fires = (await pool.query(`SELECT incident, alarm_date::text AS date, alarm_time AS time, prop_type AS type, working, responders::float, first_engine_s, full_s,
+        incident_type, event_type, cad_number FROM pial_fires
+      WHERE alarm_date BETWEEN $1 AND $2 ORDER BY alarm_date DESC, alarm_time DESC`, [x.year.start, x.year.end])).rows
+      .map(({ event_type, ...f }) => ({ ...f, nature: event_type || "" }));
     const cf = x.cadFire && !x.cadFire.error ? x.cadFire : null;
-    const reported = new Set(fires.map(f => String(f.incident)));
+    // a CAD call is "in the fire reports" by its incident number or the report's CAD number
+    const reported = new Set(fires.flatMap(f => [String(f.incident), f.cad_number].filter(Boolean)));
     // Worksheets: imported fire reports first (they decide working/non-working and responders); every other structure fire from
     // CAD is added, working when its nature matches the working-fire natures (Settings), e.g. "WORKING STRUCTURE FIRE".
     const sheet = [...fires.map(f => ({ ...f, source: "Fire report" })),
@@ -1206,7 +1254,7 @@ export async function handlePial(req, res, parts, user, send, jsonBody, url) {
     if (b.scoreMode) next.scoreMode = b.scoreMode === "actual" ? "actual" : "projected";
     if (b.fullEngines !== undefined) next.fullEngines = Math.max(1, Math.min(6, Math.round(Number(b.fullEngines)) || 2));
     if (b.fullLadders !== undefined) next.fullLadders = Math.max(0, Math.min(4, Math.round(Number(b.fullLadders)) || 0));
-    for (const k of ["cadAgency", "fireNatures", "structureNatures", "workingNatures", "engineUnits", "ladderUnits"]) if (b[k] !== undefined) {
+    for (const k of ["cadAgency", "fireNatures", "structureNatures", "workingNatures", "deployTypes", "engineUnits", "ladderUnits"]) if (b[k] !== undefined) {
       const v = txt(b[k], 300);
       if (k !== "cadAgency" && v) { try { new RegExp(v, "i"); } catch { throw err(400, `"${v}" isn't a valid pattern.`); } if (risky(v)) throw err(400, `"${v}" is too complicated. Use plain words separated by |.`); }
       next[k] = v;

@@ -1,7 +1,8 @@
 // The ISO training kind a class most likely counts toward, from its category / title words (PIAL, Training)
 export function guessCategory(src) {
   const s = String(src || "").toLowerCase();
-  if (/recruit|academy|firefighter i\b|ff ?i\b|ff1|probation/.test(s)) return "recruit";
+  if (/^facility\b|training facility|facility \(drills?\)/.test(s)) return "facility";            // FireWorks subject "Facility (Drills)"
+  if (/recruit|academy|firefighter (i{1,2}|[12])\b|ff ?i{1,2}\b|ff ?[12]\b|probation/.test(s)) return "recruit";
   if (/new driver|driver.*(new|initial|certification)|initial.*driver/.test(s)) return "new_driver";
   if (/driver|operator|pump op|apparatus op|evoc|aerial op/.test(s)) return "driver";
   if (/officer|leadership|supervis|command staff/.test(s)) return "officer";

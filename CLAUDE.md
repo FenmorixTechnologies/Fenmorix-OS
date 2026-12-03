@@ -455,6 +455,14 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   STRUCTURE FIRE"); `sheetStats`, `reports` (reports only). fireStats / 561 / responders still come from fire reports only. 561 order: fire reports (5+) > CAD unit arrivals (5+) >
   CAD first unit on scene; full complement: fire reports > CAD units > road-mile estimate. `sources` (GET /api/pial) = "Where the numbers come
   from" panel on the Scorecard; GET /fires adds `cadFire` (list with inReports) for the "Structure fires from CAD" table. Tests: e2e42.mjs.
+- FireWorks report layouts (migration 064, 12/2026, Michael's 38 exports): roster = "PIAL Departmental Roster (By Grading Year)" (Last/First,
+  Recruit Date -> hire, Separation Date, Employment Status -> suppression, ISO Driver Operator / BC (Officer) / ISO Officer, New Driver -> driver_since
+  Jan 1 of the graded year); training = "PIAL Certification Hours Detailed" (CertificationHours, Subject = category, Title = class; only PIAL
+  certifications, not CRR/Communications; the same class under two PIAL certifications counted once; subject "Facility (Drills)" = category
+  "facility" = facility hours only; up to 400 hrs per line); fires = "PIAL 1710 Report Detailed" (First Supp / Full Assign Response Time, IncidentType,
+  CadEventType, Cadnumber) + "PIAL - Alarm Response" (Comm/Res): upsert keeps what a file leaves blank; working = CAD event type matching
+  workingNatures; 561 uses settings `deployTypes` (default "111", list with * wildcards; `deployRe`) = matches FireWorks' "1710 Report (111 Only)".
+  `nameKey()` matches "Last First" and "First Middle Last". Pump/hose/ladder test and pre-plan history exports had no dates (12/2026). Tests: e2e67.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document

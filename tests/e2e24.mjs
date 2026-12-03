@@ -70,7 +70,7 @@ check("section maxima", d.sections.map(s => s.max).join() === "10,50,40,5.5");
 await page.reload(); await settle();
 await tile("PIAL Tracker");
 await page.getByText("Minimum criteria").first().waitFor({ timeout: 10000 });
-check("scorecard renders", /Estimated score/i.test(await body()) && /Class 1\b/.test(await body()) && /Where the last grading lost points/.test(await body()) && /Improvement window closes Dec 1, 2026/.test(await body()));
+check("scorecard renders", /Estimated score/i.test(await body()) && /Class 1\b/.test(await body()) && /Where the last grading lost points/.test(await body()) && (new Date() > new Date("2026-12-01T23:59:59") ? !/Improvement window closes/.test(await body()) : /Improvement window closes Dec 1, 2026/.test(await body())));   // the note goes away after the deadline
 await page.getByRole("button", { name: "FireWorks imports" }).click(); await settle();
 await page.getByLabel("Membership roster file").setInputFiles("pial/roster.csv"); await settle();
 await page.getByText(/row\(s\) ready/).first().waitFor({ timeout: 8000 });

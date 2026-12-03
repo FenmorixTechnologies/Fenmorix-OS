@@ -410,7 +410,7 @@ function Fires({ toast }) {
   const cols = [{ key: "date", label: "Date", fmt: fmtDay, csv: v => v }, { key: "time", label: "Time" }, { key: "incident", label: "Incident" }, { key: "type", label: "Comm/Res" },
     { key: "responders", label: "Responders", align: "right", fmt: v => (v === null ? "–" : dec(v)) }, { key: "first_engine_s", label: "First engine (s)", align: "right", fmt: v => (v === null ? "–" : <span style={{ color: v <= 320 ? C.ink : C.bad }}>{v}</span>), csv: v => v },
     { key: "full_s", label: "Full complement (s)", align: "right", fmt: v => (v === null ? "–" : <span style={{ color: v <= 560 ? C.ink : C.bad }}>{v}</span>), csv: v => v },
-    { key: "nature", label: "Nature", fmt: v => v || "" }, { key: "source", label: "From" }];
+    { key: "incident_type", label: "Type", fmt: v => v || "" }, { key: "nature", label: "Nature", fmt: v => v || "" }, { key: "source", label: "From" }];
   const ws = f.sheetStats || s;
   const secCell = lim => v => (v === null ? "–" : <span style={{ color: v <= lim ? C.ink : C.bad }}>{v}</span>);
   const cadCols = [{ key: "received", label: "Received", fmt: v => new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }), csv: v => v },
@@ -512,7 +512,7 @@ function Imports({ toast, reload }) {
 // ---- Settings ---------------------------------------------------------------------------------------
 function Settings({ data, toast, reload }) {
   const s = data.settings;
-  const [f, setF] = useState(() => ({ year: s.year, scoreMode: s.scoreMode, alarmMeasure: s.alarmMeasure, trainingSource: s.trainingSource || "pial", cadAgency: s.cadAgency, fireNatures: s.fireNatures, structureNatures: s.structureNatures, workingNatures: s.workingNatures,
+  const [f, setF] = useState(() => ({ year: s.year, scoreMode: s.scoreMode, alarmMeasure: s.alarmMeasure, trainingSource: s.trainingSource || "pial", cadAgency: s.cadAgency, fireNatures: s.fireNatures, structureNatures: s.structureNatures, workingNatures: s.workingNatures, deployTypes: s.deployTypes,
     engineUnits: s.engineUnits, ladderUnits: s.ladderUnits, fullEngines: s.fullEngines, fullLadders: s.fullLadders,
     targets: { ...s.targets }, aerialRequiredFt: s.aerialRequiredFt, ppe: s.ppe ?? "", minimum: { ...s.minimum }, baseline: { ...s.baseline } }));
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
@@ -548,6 +548,7 @@ function Settings({ data, toast, reload }) {
       <label style={label}>Calls counted for alarm processing: fire, EMS and rescue (pattern, | between words; "." = every call for the agency)<input aria-label="Fire natures" style={inputStyle} value={f.fireNatures} onChange={e => set("fireNatures", e.target.value)} /></label>
       <label style={label}>Natures that are structure fires<input aria-label="Structure fire natures" style={inputStyle} value={f.structureNatures} onChange={e => set("structureNatures", e.target.value)} /></label>
       <label style={label}>Of those, natures that are working fires (the rest are non-working)<input aria-label="Working fire natures" style={inputStyle} value={f.workingNatures || ""} placeholder="WORKING" onChange={e => set("workingNatures", e.target.value)} /></label>
+      <label style={label}>Fire reports: incident types whose response times count for 561 (e.g. 111, or 111, 112, 12*)<input aria-label="Deployment incident types" style={inputStyle} value={f.deployTypes || ""} placeholder="111" onChange={e => set("deployTypes", e.target.value)} /></label>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <label style={{ ...label, flex: "1 1 220px" }}>Engine call signs (pattern)<input aria-label="Engine units" style={inputStyle} value={f.engineUnits} onChange={e => set("engineUnits", e.target.value)} /></label>
         <label style={{ ...label, flex: "1 1 220px" }}>Ladder / service call signs (pattern)<input aria-label="Ladder units" style={inputStyle} value={f.ladderUnits} onChange={e => set("ladderUnits", e.target.value)} /></label>

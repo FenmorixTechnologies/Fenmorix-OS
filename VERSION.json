@@ -1,6 +1,9 @@
 {
-  "version": "2026.12.02.1",
+  "version": "2026.12.03.1",
   "notes": [
-    "PIAL tracker \u203a Fire responses: structure fires from CAD now fill the Working fires and Non-working fires worksheets automatically. A nature with \"WORKING\" (e.g. WORKING STRUCTURE FIRE) goes on the working worksheet; plain STRUCTURE FIRE goes on the non-working one. Imported fire reports still decide for their own incidents. The word is a setting (PIAL \u203a Settings)."
+    "PIAL tracker: FireWorks' own PIAL reports now import as they are. Roster: PIAL Departmental Roster (By Grading Year). Training hours: PIAL Certification Hours Detailed (PIAL certifications only; Facility (Drills) counts as training-ground hours; a class listed under two PIAL certifications counts once; multi-day classes accepted). Fire responses: PIAL 1710 Report Detailed, then the PIAL - Alarm Response list, which fills in Commercial/Residential without erasing the response times.",
+    "561 deployment from fire reports now uses only the incident types set in PIAL \u203a Settings (default 111, matching FireWorks' 1710 Report (111 Only)). Names match whether a report writes Last First or First Last.",
+    "PIAL \u203a Fire responses: the worksheets show each call's incident type and CAD event type; a CAD call counts as reported when its CAD number is in the fire reports.",
+    "PIAL \u203a Fire responses: structure fires from CAD fill the Working / Non-working worksheets by nature (from 2026.12.02.1)."
   ]
 }
