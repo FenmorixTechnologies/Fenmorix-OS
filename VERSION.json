@@ -1,6 +1,8 @@
 {
-  "version": "2026.12.03.3",
+  "version": "2026.12.03.4",
   "notes": [
+    "Training › Import from FireWorks now takes PIAL Certification Hours Detailed (the credited hours; lines that don't count toward a certification are left out; multi-day classes up to 400 hours). Names written last name first (\"Abshire Zachary\") are matched to the person's account.",
+    "Dropping the certification progress report (or another report that belongs elsewhere) on Training › Import now says where it goes: certifications go in PIAL › Imports › Certifications.",
     "PIAL › Imports knows FireWorks' report names: a known report dropped on the wrong import is refused with where it goes (for example the certification-hours summary can no longer replace the roster). Reports the tracker doesn't read are refused too.",
     "New import: PIAL Pre-Plan History -> 580-H, scored per building from its three most recent pre-plan dates in the fire districts counted by Fire Prevention. A report with dates for almost no buildings isn't used and says so. Fire Prevention refuses the pre-plan report (pre-plans aren't inspections).",
     "PIAL Pump / Hose / Ladder Test History import as they are once FireWorks fills in their test dates (SCBA cylinders in the ladder report are skipped); today's exports with empty dates get a clear message.",

@@ -245,7 +245,8 @@ function ImportPage({ d, toast, onDone }) {
       <div style={cardStyle}>
         <div style={{ fontSize: 16, fontWeight: 800 }}>Import training from FireWorks</div>
         <div style={{ fontSize: 13, color: INK_SOFT, margin: "4px 0 12px" }}>
-          Export the training records report from FireWorks as Excel or CSV: one row per person per class, with the person (name or employee ID), date and hours.
+          Export <b>PIAL Certification Hours Detailed</b> or <b>Personnel Incident and Training Records</b> from FireWorks as Excel or CSV: one row per person per class, with the person (name or employee ID), date and hours.
+          Certifications (Training Certification Progress) go in PIAL › Imports › Certifications instead.
           Certification, Subject and Content Title are used when they're there{d.contentCount ? "; when only the title is there, the content list fills in the rest" : ""}.
           Importing the same rows again doesn't double them.
         </div>

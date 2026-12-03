@@ -207,15 +207,20 @@ export function byPerson(records) {
 }
 
 // Link imported rows to accounts by employee number, then by unique name
+// "Abshire Zachary" (FireWorks' PIAL reports, last name first without a comma) and "Zachary Abshire" are the same person when the
+// words match and no one else has the same words
+const anyOrder = s => normName(s).split(" ").filter(Boolean).sort().join(" ");
+function anyOrderMap(ppl) { const m = new Map(); for (const p of ppl) { const k = anyOrder(p.name); m.set(k, m.has(k) ? null : p); } return m; }
 async function linkRecords(c = pool) {
   const ppl = await people();
+  const loose2 = anyOrderMap(ppl);
   const byEmp = new Map(ppl.filter(p => p.emp).map(p => [String(p.emp).trim().toLowerCase(), p.id]));
   const byName = new Map();
   for (const p of ppl) { const k = normName(p.name); byName.set(k, byName.has(k) ? null : p.id); }
   const loose = (await c.query("SELECT id, person_name, emp_no FROM training_records WHERE user_id IS NULL")).rows;
   let linked = 0;
   for (const r of loose) {
-    const id = (r.emp_no && byEmp.get(r.emp_no.trim().toLowerCase())) || byName.get(normName(r.person_name));
+    const id = (r.emp_no && byEmp.get(r.emp_no.trim().toLowerCase())) || byName.get(normName(r.person_name)) || loose2.get(anyOrder(r.person_name))?.id;
     if (id) { await c.query("UPDATE training_records SET user_id = $2 WHERE id = $1", [r.id, id]); linked++; }
   }
   return linked;
@@ -227,7 +232,9 @@ const FIELDS = {
   first: ["first name", "first", "firstname"], last: ["last name", "last", "lastname", "surname"],
   emp: ["employee id", "emp id", "emp", "emp no", "employee number", "employee no", "personnel id", "staff id", "member id", "badge", "id number"],
   date: ["date", "training date", "class date", "start date", "session date", "completed", "completion date", "date completed", "start"],
-  hours: ["hours", "hrs", "credit hours", "training hours", "total hours", "duration", "duration hours", "hours credited", "credit", "time"],
+  // "CertificationHours" = FireWorks' PIAL Certification Hours Detailed (the hours credited; its ActualTimeSpent column is left alone)
+  hours: ["hours", "hrs", "credit hours", "certification hours", "training hours", "total hours", "duration", "duration hours", "hours credited", "credit", "time"],
+  counts: ["counts towards certification", "counts toward certification"],
   certification: ["certification", "certification name", "certification title", "cert", "program"],
   category: ["subject", "subject name"],
   fwCategory: ["category", "training category", "category name", "class category", "course category", "type", "training type", "class type", "iso category", "code", "training code"],
@@ -280,14 +287,15 @@ async function parseImport(fileName, data) {
       const day = parseDay(g("date")), hours = parseHours(g("hours"));
       if (!name && !g("emp")) return bad.push({ row: f.h + i + 2, why: "no name" });
       if (!day) return bad.push({ row: f.h + i + 2, why: `date "${g("date")}"` });
-      if (!Number.isFinite(hours) || hours < 0 || hours > 48) return bad.push({ row: f.h + i + 2, why: `hours "${g("hours")}"` });
+      if (!Number.isFinite(hours) || hours < 0 || hours > 400) return bad.push({ row: f.h + i + 2, why: `hours "${g("hours")}"` });
       if (/^total|^grand total/i.test(name)) return;
+      if (f.idx.counts !== undefined && /^(no|false|0)$/i.test(g("counts"))) return;      // FireWorks: hours that don't count toward the certification
       out.push({ name: clean(name, 120), emp: clean(g("emp"), 40), day, hours: Math.round(hours * 100) / 100, certification: clean(g("certification"), 160), category: clean(g("category"), 120), fwCategory: clean(g("fwCategory"), 120),
         topic: clean(g("topic"), 300), instructor: clean(g("instructor"), 200), classId: clean(g("classId"), 80) });
     });
     return { sheet: sh.name, header: f.header, columns: Object.keys(f.idx), rows: out, bad };
   }
-  throw err(400, "Couldn't find the columns in that file. It needs a header row with the person (Name, or First/Last name, or Employee ID), Date and Hours; Category and Class/Course are used when they're there.");
+  throw err(400, "Couldn't find the columns in that file. It needs a header row with the person (Name, or First/Last name, or Employee ID), Date and Hours; Category and Class/Course are used when they're there. From FireWorks, use PIAL Certification Hours Detailed or Personnel Incident and Training Records.");
 }
 const sourceKey = r => crypto.createHash("sha1").update([r.emp || normName(r.name), r.day, r.classId || r.topic.toLowerCase(), r.category.toLowerCase(), r.hours].join("|")).digest("hex");
 
@@ -504,18 +512,29 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
   if (!acc.edit) throw err(403, "Only people with Training edit access can enter or import training hours.");
 
   if (a === "import") {
+    // FireWorks reports that belong somewhere else: say where, instead of "couldn't find the columns"
+    const fn = clean(b.fileName, 200).toLowerCase().replace(/[^a-z0-9]+/g, " ");
+    const elsewhere = [[/certification progress/, "PIAL Training Certification Progress", "PIAL › Imports › Certifications"],
+      [/departmental roster/, "PIAL Departmental Roster", "PIAL › Imports › Membership roster"],
+      [/certification hours (with overflows|actual hours done)/, "Certification Hours summary", "nowhere: use PIAL Certification Hours Detailed here instead (the summary has no dates)"],
+      [/certification subjects and relevant content/, "Certification Subjects and Relevant Content Master List", "Training › Requirements & settings (content list)"],
+      [/training category list/, "Training Category List", "Training › Requirements & settings (category list)"]].find(([re]) => re.test(fn));
+    if (elsewhere) throw err(400, `That's FireWorks' ${elsewhere[1]} report. It goes in ${elsewhere[2]}.`);
     const p = await parseImport(clean(b.fileName, 200), b.data);
     const filled = await fillFromContent(p.rows);
     if (!p.rows.length) throw err(400, `No training rows found${p.bad.length ? ` (${p.bad.length} rows couldn't be read: ${p.bad.slice(0, 3).map(x => `row ${x.row} ${x.why}`).join(", ")})` : ""}.`);
-    const keys = p.rows.map(sourceKey);
-    const existing = new Set((await pool.query("SELECT source_key FROM training_records WHERE source_key = ANY(string_to_array($1, ','))", [keys.join(",")])).rows.map(r => r.source_key));
-    // Not already imported, and not repeated within the file
-    const take = new Set();
-    p.rows.forEach((r, i) => { if (!existing.has(keys[i]) && ![...take].some(j => keys[j] === keys[i])) take.add(i); });
-    const fresh = p.rows.filter((r, i) => take.has(i));
     const ppl = await people();
     const byName = new Map(ppl.map(x => [normName(x.name), x]));
     const byEmp = new Map(ppl.filter(x => x.emp).map(x => [String(x.emp).toLowerCase(), x]));
+    // Names written last-first without a comma ("Abshire Zachary") take the account's spelling
+    const ao = anyOrderMap(ppl);
+    for (const r of p.rows) { if ((r.emp && byEmp.has(r.emp.toLowerCase())) || byName.has(normName(r.name))) continue; const m = ao.get(anyOrder(r.name)); if (m) r.name = m.name; }
+    const keys = p.rows.map(sourceKey);
+    const existing = new Set((await pool.query("SELECT source_key FROM training_records WHERE source_key = ANY(string_to_array($1, ','))", [keys.join(",")])).rows.map(r => r.source_key));
+    // Not already imported, and not repeated within the file
+    const take = new Set(), seenKeys = new Set();
+    p.rows.forEach((r, i) => { if (!existing.has(keys[i]) && !seenKeys.has(keys[i])) { take.add(i); seenKeys.add(keys[i]); } });
+    const fresh = p.rows.filter((r, i) => take.has(i));
     const names = [...new Set(p.rows.map(r => r.name))];
     const unmatched = names.filter(n => !byName.has(normName(n)) && !p.rows.some(r => r.name === n && r.emp && byEmp.has(r.emp.toLowerCase())));
     const days = p.rows.map(r => r.day).sort();

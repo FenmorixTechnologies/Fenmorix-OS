@@ -482,6 +482,10 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   district fireprev.js `districtCounter()` counts; < 10% dated -> not used (warn, falls back). fireprev import refuses file names with
   "pre plan". `tests` import also takes the Test History layout (Item, Description, Serial #, Test1..N; kind from the file name, SCBA skipped;
   all dates empty -> 400 asking FireWorks for dates). FireWorks' 12/2026 exports: test histories and pre-plan dates empty.
+- Training › Import (12/2026, migration 067): hours alias "certification hours" + `counts` ("Counts Towards Certification" No = skipped), so
+  PIAL Certification Hours Detailed imports there too; hours limit 400 (constraint relaxed); file names of reports that belong elsewhere
+  (certification progress, roster, hours summaries, content/category lists) get a "goes in ..." 400. `anyOrder()` names: a row whose name
+  matches no account exactly takes the account with the same words in any order (unique), also in linkRecords. In-file dedupe uses a Set.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document

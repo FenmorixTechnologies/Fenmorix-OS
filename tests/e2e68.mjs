@@ -120,5 +120,16 @@ await api("/api/pial/import/preplans", { fileName: xlsxName("PIAL_Pre_Plan_Histo
 const h2 = await item("t580h");
 check("a pre-plan report with dates for almost no buildings isn't used (says so)", h2.method !== "pre-plan report" && h2.warn.some(w => /only 1 with a pre-plan date/.test(w)), `${h2.method} ${h2.warn.join(" | ")}`);
 
+// Training › Import from FireWorks: PIAL Certification Hours Detailed works there too (last-first names find the account),
+// and the certification progress report says where it goes
+const TH = [["Name", "Certification", "Subject", "Date", "Title", "ActualTimeSpent", "CertificationHours", "Counts Towards Certification"],
+  ["Admin Mike", "01 PIAL - Firefighter/Operator", "Company", `${year}-02-03 08:00:00`, "Hose Lays", 2.5, 3, "Yes"],
+  ["Admin Mike", "01 PIAL - Firefighter/Operator", "Officer", `${year}-03-03 08:00:00`, "Fire Officer II (In-Person) Class", 186, 186, "Yes"],
+  ["Admin Mike", "01 PIAL - Firefighter/Operator", "Company", `${year}-02-04 08:00:00`, "Not counted", 2, 2, "No"]];
+r = await api("/api/training/import", { fileName: "Rep_PIAL_Certification_Hours_Detailed.csv", data: Buffer.from(csv(TH)).toString("base64"), preview: true });
+check("Training import reads PIAL Certification Hours Detailed (credited hours, multi-day class, 'No' lines left out)",
+  r.s === 200 && r.j.preview.rows === 2 && r.j.preview.hours === 189 && r.j.preview.unmatchedCount === 0, JSON.stringify(r.j).slice(0, 400));
+r = await api("/api/training/import", { fileName: xlsxName("PIAL_Training_Certification_Progress"), data: Buffer.from(csv([["StaffName", "CertificateName"], ["Admin Mike", "FF II"]])).toString("base64"), preview: true });
+check("Training import sends the certification progress report to PIAL › Imports › Certifications", r.s === 400 && /PIAL › Imports › Certifications/.test(r.j.error), JSON.stringify(r.j));
 console.log(results.join("\n")); console.log(`${results.filter(x => x.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);
