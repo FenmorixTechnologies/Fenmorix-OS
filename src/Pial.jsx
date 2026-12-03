@@ -106,7 +106,19 @@ function ItemCard({ item, data, onSaved, toast, open, onToggle }) {
           {item.kind === "epss" && <div>{num("coverage", "Required sites with a generator")}</div>}
           {item.kind === "apparatus" && <div>{num("adequacy", "Companies and response vs. what PIAL says is needed")}</div>}
           {item.kind === "t_facility" && <fieldset style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px", marginBottom: 10 }}><legend style={{ fontSize: 12, fontWeight: 700, color: C.soft }}>Facilities used during the graded year (NFPA 1402)</legend>
-            {check("facilities", "fireBuilding", "Fire building with smoke room (1.53)")}{check("facilities", "tower", "Drill tower, 3+ stories (0.90)")}{check("facilities", "acres2", "Training area, 2+ acres (0.72)")}</fieldset>}
+            {check("facilities", "fireBuilding", "Fire building with smoke room (17 of 35)")}{check("facilities", "tower", "Drill tower, 3+ stories (10)")}{check("facilities", "acres2", "Training area, 2+ acres (8)")}
+            <div style={{ fontSize: 12, fontWeight: 700, color: C.soft, margin: "8px 0 2px" }}>Addendum Table 1 (up to 4 more, 35 at most)</div>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13.5, margin: "4px 0" }}>Training library
+              <select aria-label="Training library" disabled={ro} style={{ ...inputStyle, width: "auto", margin: 0 }} value={(inputs.facilities || {}).library || ""}
+                onChange={e => setIn("facilities", { ...(inputs.facilities || {}), library: e.target.value })}>
+                <option value="">None</option><option value="partial">Partial (1)</option><option value="full">Full, IFSTA list (2)</option></select></label>
+            {check("facilities", "video", "DVD player / TV or equivalent (0.5)")}{check("facilities", "projector", "Projector (0.5)")}
+            {check("facilities", "hydrantCut", "Hydrant cutaway or its visual aid (0.5)")}{check("facilities", "pumpCut", "Pump cutaway or its visual aid (0.5)")}</fieldset>}
+          {item.kind === "personnel" && <fieldset style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px", marginBottom: 10 }}>
+            <legend style={{ fontSize: 12, fontWeight: 700, color: C.soft }}>Personnel (blank = from the staffing report and the apparatus list)</legend>
+            {num("onDuty", "Average on duty (override)", "")}{num("exclude", "Not counted: incident commander", "")}
+            {num("offDuty", "Off-duty / on-call per working fire", "")}{num("autoAid", "Automatic-aid firefighters × AAi", "")}{num("pso", "Public safety officers", "")}
+            <div>{num("ee", "Engine companies", "")}{num("el", "Ladder companies", "")}{num("es", "Service companies", "")}</div></fieldset>}
           {item.kind === "t_preplan" && <div>{num("commercial", "Commercial buildings in the district", "")}{num("planned", "Pre-planned", "")}</div>}
           {(item.kind === "hydrant_inspect" || item.kind === "hydrant_flow") && <fieldset style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px", marginBottom: 10 }}>
             <legend style={{ fontSize: 12, fontWeight: 700, color: C.soft }}>Program</legend>
@@ -277,15 +289,17 @@ function Training({ data, toast, reload }) {
   useEffect(() => { load(); }, [data.items]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!t) return <div style={cardStyle}>Loading…</div>;
   const tg = t.targets, e = t.year.elapsed;
-  const due = h => (t.project ? h * e : h);
-  const flag = (v, target) => <span style={{ color: v >= due(target) ? C.ink : C.bad }}>{dec(v)}</span>;
+  // what's due by now: the yearly target × the member's share of the year so far (part-year members are held to their months)
+  const due = (h, r) => h * (r.shareNow ?? (t.project ? e : 1));
+  const flag = (v, target, r) => <span style={{ color: v >= due(target, r) - 0.005 ? C.ink : C.bad }} title={`due so far ${dec(due(target, r))}`}>{dec(v)}</span>;
   const cols = [
-    { key: "name", label: "Member" }, { key: "rank", label: "Rank" },
-    { key: "companyCredited", label: `Company (${tg.company})`, align: "right", fmt: (v, r) => <span title={`in-house ${r.company}, CBT ${r.cbt}, outside ${r.outside}`}>{flag(v, tg.company)}</span>, csv: v => v },
-    { key: "facility", label: `At facility (${tg.facility})`, align: "right", fmt: v => flag(v, tg.facility), csv: v => v },
-    { key: "officerHrs", label: `Officer (${tg.officerCe})`, align: "right", fmt: (v, r) => (r.officer ? flag(v, tg.officerCe) : <span style={{ color: C.muted }}>{dec(v)}</span>), csv: v => v },
-    { key: "driverHrs", label: `Driver (${tg.driver})`, align: "right", fmt: (v, r) => (r.driver ? flag(v, tg.driver) : <span style={{ color: C.muted }}>{dec(v)}</span>), csv: v => v },
-    { key: "hazmat", label: `HazMat (${tg.hazmat})`, align: "right", fmt: v => flag(v, tg.hazmat), csv: v => v },
+    { key: "name", label: "Member", fmt: (v, r) => <>{v}{r.partYear && <span style={{ color: C.muted, fontSize: 11.5 }} title="On the roster for part of the graded year: held to that share of each target"> · part year ({Math.round(r.share * 100)}%)</span>}</>, csv: v => v },
+    { key: "rank", label: "Rank" },
+    { key: "companyCredited", label: `Company (${tg.company})`, align: "right", fmt: (v, r) => <span title={`in-house ${r.company}, CBT ${r.cbt}, outside ${r.outside}`}>{flag(v, tg.company, r)}</span>, csv: v => v },
+    { key: "facility", label: `At facility (${tg.facility})`, align: "right", fmt: (v, r) => flag(v, tg.facility, r), csv: v => v },
+    { key: "officerHrs", label: `Officer (${tg.officerCe})`, align: "right", fmt: (v, r) => (r.officer ? flag(v, tg.officerCe, r) : <span style={{ color: C.muted }}>{dec(v)}</span>), csv: v => v },
+    { key: "driverHrs", label: `Driver (${tg.driver})`, align: "right", fmt: (v, r) => (r.driver ? flag(v, tg.driver, r) : <span style={{ color: C.muted }}>{dec(v)}</span>), csv: v => v },
+    { key: "hazmat", label: `HazMat (${tg.hazmat})`, align: "right", fmt: (v, r) => flag(v, tg.hazmat, r), csv: v => v },
     { key: "total", label: "Total creditable", align: "right", fmt: (v, r) => <b style={{ color: r.meetsMinimum ? C.ink : C.bad }}>{dec(v)}</b>, csv: v => v },
     { key: "ifsac", label: "IFSAC", fmt: v => (v ? "yes" : ""), csv: v => (v ? "yes" : "") },
   ];

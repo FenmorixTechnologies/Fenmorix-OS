@@ -463,6 +463,18 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   CadEventType, Cadnumber) + "PIAL - Alarm Response" (Comm/Res): upsert keeps what a file leaves blank; working = CAD event type matching
   workingNatures; 561 uses settings `deployTypes` (default "111", list with * wildcards; `deployRe`) = matches FireWorks' "1710 Report (111 Only)".
   `nameKey()` matches "Last First" and "First Middle Last". Pump/hose/ladder test and pre-plan history exports had no dates (12/2026). Tests: e2e67.
+- Rules check (12/2026, migration 065; Michael: decide by how PIAL grades under the most recent rules = 2021 Addendum + 2012 FSRS; texts in the
+  session attachments): company training stays per member per MONTH (FSRS 580B "Limit credit ... to 16 hours per member per month"; Addendum
+  580 "Excess training received by one member cannot be transferred to any other member"), so FireWorks' "with overflows" figures and old
+  department-average worksheets read high. trainingModel: each row has `share` / `shareNow` (days on the roster in the graded year, to today
+  when projecting, ÷ year days) and every yearly target is × share (`ratio()`); members with share 0 skipped; `partYear` count in details.
+  571 (`personnel` kind) = 2.5 × P ÷ (EE + EL + 0.5 ES): P = on-duty average (pial_staffing, import `staffing` = FireWorks Annual Staffing
+  Breakdown grid with no year -> settings year; footer "Total Avg" only reported) − inputs.exclude (incident commander) + scheduled-event hours
+  (pial_events, import `events` = PIAL Additional Staffing; lines > 24 h stored counted=false) ÷ 8,760 (hours so far when projecting) +
+  offDuty/2 (Addendum 570C; FSRS says /3) + pso/2 + autoAid; caps 12(EE+EL)+6ES, members with 12+ hrs, PPE; can exceed 15 ("15+"). Company
+  counts = in-service apparatus by type unless inputs ee/el/es. 580A FA adds Addendum Table 1 (library full 2 / partial 1, DVD-TV, projector,
+  hydrant and pump cutaways 0.5 each, max 4, FA ≤ 35). Old SGFD estimate workbooks (Chief Westbrook, 2013–2022) were checked against this and
+  stay out of git. Tests: e2e68.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document

@@ -69,9 +69,9 @@ export const CATALOG = [
   I("f561", "fd", "Deployment", "561", "Deployment analysis", 10, "Suppression", "deployment",
     { help: "Road-mile study (1.5 mi engines 60%, 2.5 mi ladder/service 40%) or CAD data: first engine on scene within 320 s of dispatch and full complement within 560 s, on 90% of structure fires. PIAL uses whichever is higher." }),
   I("f571", "fd", "Personnel", "571", "Personnel (on-duty and responding)", 15, "Administration", "personnel",
-    { help: "Average on-duty strength plus off-duty/volunteer response to working structure fires; each on-call or off-duty firefighter counts as half an on-duty firefighter (2021 Addendum 570C). Scheduled trainings, meetings and workdays in the district with apparatus and gear at hand count as on-duty time (570A). Extra storm staffing isn't credited. Members credited are capped at those with 12+ hours of training and at available PPE ensembles." }),
+    { help: "FSRS 571: 2.5 × firefighters ÷ (engine + ladder companies + ½ × service companies). Firefighters = average on-duty strength at the stations (not the incident commander), plus scheduled trainings, meetings and workdays in the district attended by off-duty members (their hours ÷ 8,760, 2021 Addendum 570A), plus off-duty / on-call members at working structure fires counted as one-half each (Addendum 570C; the FSRS says one-third), plus automatic aid. Capped at 12 per engine / ladder company and 6 per service company, at members with 12+ training hours, and at PPE ensembles. Extra storm staffing isn't credited. Can go over 15 (\"15+\")." }),
   I("t580a", "fd", "581 Training (max 9)", "580-A", "Training facilities and their use", 3.15, "Training", "t_facility",
-    { help: "Fire building with smoke room 1.53, drill tower 0.90, 2-acre area 0.72, prorated by use: 18 hrs per member per year at the facility (FSRS 580A). The ground must be owned or leased by the department/AHJ and used only for fire training (2021 Addendum: a lease must state length, acreage and exclusive use). NFPA-compliant mobile props count regardless of ownership." }),
+    { help: "Fire building with smoke room 1.53, drill tower 0.90, 2-acre area 0.72, prorated by use: 18 hrs per member per year at the facility (FSRS 580A). The ground must be owned or leased by the department/AHJ and used only for fire training (2021 Addendum: a lease must state length, acreage and exclusive use). NFPA-compliant mobile props count regardless of ownership. Addendum Table 1 adds up to 4 points (of the 35) for a training library, audio/visual aids and pump / hydrant cutaways. Members on the roster for part of the year are held to their share of the 18 hrs." }),
   I("t580b", "fd", "581 Training (max 9)", "580-B", "Company training", 2.25, "Training", "t_company",
     { help: "16 hrs per member per month, capped each month (FSRS 580B). Computer-based training counts up to 8 of the 16 each month; interactive virtual training (Zoom/Teams, 2021 Addendum) counts fully; training from outside the department counts half." }),
   I("t580c1", "fd", "581 Training (max 9)", "580-C-1", "Officer certification", 0.54, "Training", "t_officer_cert",
@@ -239,7 +239,13 @@ async function loadAll(s, y) {
        WHERE alarm_date BETWEEN $1 AND $2 ORDER BY alarm_date DESC, alarm_time DESC`, [y.start, y.end]),
   ]);
   const imsDocs = await q(`SELECT member_key, train_date::text AS d FROM pial_training WHERE train_date BETWEEN $1 AND $2`, [`${y.year - 4}-01-01`, y.end]);
-  return { items: new Map(items.map(i => [i.key, i])), members, certs, training, catmap: new Map(catmap.map(c => [c.source, c.category])), tests, apparatus, fires, imsDocs };
+  const [staffing, events] = await Promise.all([
+    q("SELECT count(*)::int AS days, avg(on_duty)::float AS avg, min(day)::text AS first, max(day)::text AS last FROM pial_staffing WHERE day BETWEEN $1 AND $2", [y.start, y.end]).then(r => r[0]).catch(() => null),
+    q(`SELECT count(*) FILTER (WHERE counted)::int AS n, COALESCE(sum(total_h) FILTER (WHERE counted), 0)::float AS hours,
+         count(*) FILTER (WHERE NOT counted)::int AS held, COALESCE(sum(total_h) FILTER (WHERE NOT counted), 0)::float AS held_hours
+       FROM pial_events WHERE event_date BETWEEN $1 AND $2`, [y.start, y.end]).then(r => r[0]).catch(() => null),
+  ]);
+  return { items: new Map(items.map(i => [i.key, i])), members, certs, training, catmap: new Map(catmap.map(c => [c.source, c.category])), tests, apparatus, fires, imsDocs, staffing, events };
 }
 
 const int0 = n => Number(n).toLocaleString("en-US");
@@ -345,6 +351,15 @@ function trainingModel(data, s, y, project) {
       else { p.company += r.h; p.inhouseCompany += r.h; mo.inhouse += r.h; }
     } else p[cat] += r.h;
   }
+  // Each member's share of the graded year (FSRS 580B: 16 hrs per member per MONTH): someone hired in July or gone in June is
+  // held to the months they were a member, not the whole year. While projecting, the share runs to today.
+  const dayNo = d => Math.round(D(d) / 86400000);
+  const yearDays = dayNo(y.end) - dayNo(y.start) + 1;
+  const now = y.today < y.start ? y.start : y.today > y.end ? y.end : y.today;
+  const shareOf = (m, cutoff) => {
+    const a = m.hire_date && m.hire_date > y.start ? m.hire_date : y.start, b = m.end_date && m.end_date < cutoff ? m.end_date : cutoff;
+    return b < a ? 0 : (dayNo(b) - dayNo(a) + 1) / yearDays;
+  };
   const rows = [...per.values()].map(p => {
     // FSRS 580B: capped at the monthly target (16 hrs); CBT up to half of it each month; outside training at half (Addendum)
     const monthly = t.company / 12;
@@ -354,7 +369,8 @@ function trainingModel(data, s, y, project) {
       recruit: !!(p.m.hire_date && p.m.hire_date >= y.start && p.m.hire_date <= y.end),
       company: r2(p.company), cbt: r2(p.cbt), outside: r2(p.outside), companyCredited: r2(companyCredited), facility: r2(p.facility),
       officerHrs: r2(p.officer), driverHrs: r2(p.driver), newDriverHrs: r2(p.new_driver), hazmat: r2(p.hazmat), recruitHrs: r2(p.recruit), ims: r2(p.ims),
-      total: r2(p.total), inhouseCompany: r2(p.inhouseCompany) };
+      total: r2(p.total), inhouseCompany: r2(p.inhouseCompany),
+      share: r3(shareOf(p.m, project && y.inProgress ? now : y.end)), shareNow: r3(shareOf(p.m, now)) };
   });
   const avg = (list, fn) => (list.length ? list.reduce((a, r) => a + fn(r), 0) / list.length : null);
   const certsBy = new Map();
@@ -365,18 +381,22 @@ function trainingModel(data, s, y, project) {
     r.ifsac = cs.some(c => (c.ifsac || (IFSAC_RE.test(c.title) && !NOT_IFSAC_RE.test(c.title))) && (!c.cert_date || c.cert_date <= y.end));
     r.officerCert = cs.some(c => OFFICER_CERT_RE.test(c.title));
     r.meetsMinimum = r.total * f >= t.minimum;
-    r.onPaceCompany = r.companyCredited >= t.company * y.elapsed;
+    r.onPaceCompany = r.companyCredited >= t.company * r.shareNow;
+    r.partYear = r.share < (project && y.inProgress ? y.elapsed : 1) - 0.005;
   }
-  const officers = rows.filter(r => r.officer), drivers = rows.filter(r => r.driver && !r.newDriver), newDrivers = rows.filter(r => r.newDriver), recruits = rows.filter(r => r.recruit);
+  // hours ÷ (yearly target × the member's share of the year); members with no time in the year so far don't count
+  const ratio = (r, hrs, target) => clamp01(hrs / (target * r.share));
+  const inYear = rows.filter(r => r.share > 0);
+  const officers = inYear.filter(r => r.officer), drivers = inYear.filter(r => r.driver && !r.newDriver), newDrivers = rows.filter(r => r.newDriver), recruits = rows.filter(r => r.recruit);
   return {
-    rows, f, members: rows.length, unknownMembers: [...unknownMembers].slice(0, 30), unknownCount: unknownMembers.size,
-    use: avg(rows, r => clamp01(r.facility * f / t.facility)),
-    company: avg(rows, r => clamp01(r.companyCredited * f / t.company)),
+    rows, f, members: rows.length, partYear: rows.filter(r => r.partYear).length, unknownMembers: [...unknownMembers].slice(0, 30), unknownCount: unknownMembers.size,
+    use: avg(inYear, r => ratio(r, r.facility, t.facility)),
+    company: avg(inYear, r => ratio(r, r.companyCredited, t.company)),
     officerCert: officers.length ? officers.filter(r => r.officerCert).length / officers.length : null,
-    officerCe: avg(officers, r => clamp01(r.officerHrs * f / t.officerCe)),
-    driver: avg(drivers, r => clamp01(r.driverHrs * f / t.driver)),
+    officerCe: avg(officers, r => ratio(r, r.officerHrs, t.officerCe)),
+    driver: avg(drivers, r => ratio(r, r.driverHrs, t.driver)),
     newDriver: avg(newDrivers, r => clamp01((r.newDriverHrs + r.driverHrs) / t.newDriver)),     // a program total, not projected
-    hazmat: avg(rows, r => clamp01(r.hazmat * f / t.hazmat)),
+    hazmat: avg(inYear, r => ratio(r, r.hazmat, t.hazmat)),
     recruit: avg(recruits, r => clamp01(r.recruitHrs / t.recruit)),
     ifsac: rows.length ? rows.filter(r => r.ifsac && r.inhouseCompany * f >= t.ifsacCompany).length / rows.length : null,
     belowMinimum: rows.filter(r => !r.meetsMinimum).length,
@@ -551,18 +571,50 @@ export async function compute(opts = {}) {
         break;
       }
       case "personnel": {
-        useManual();
-        detail.push(`Members with ${s.targets.minimum}+ training hours (the cap on members credited): ${tm.members - tm.belowMinimum} of ${tm.members}${project ? " at current pace" : ""}.`);
+        // FSRS 571: CCP = 2.5 × (ODF + PSO/2 + OCF) ÷ (EE + EL + 0.5 × ES), with the 2021 Addendum's changes: an off-duty / on-call
+        // firefighter at a working fire counts as one-half (570C, the FSRS says one-third), and scheduled events attended by off-duty
+        // members add their hours ÷ 8,760 to the on-duty average (570A). Members credited are capped at those with 12+ training hours
+        // and at PPE ensembles (Addendum 570), and at 12 per engine/ladder company and 6 per service company (570H).
+        const numIn = k => (inputs[k] === undefined || inputs[k] === "" || inputs[k] === null ? null : Number(inputs[k]));
+        const st = data.staffing, ev = data.events;
+        const fromReport = st && st.days > 0 ? st.avg : null;
+        const odfRaw = numIn("onDuty") ?? fromReport;
+        if (odfRaw === null) { useManual("Import FireWorks' Annual Staffing Breakdown (PIAL › Imports) or enter the average on-duty strength below."); break; }
+        const exclude = numIn("exclude") || 0;
+        const yd = Math.round((D(y.end) - D(y.start)) / 86400000) + 1;
+        const hoursSoFar = 24 * (project && y.inProgress ? Math.max(1, Math.round((D(y.today) - D(y.start)) / 86400000) + 1) : yd);   // 8,760 for a full year
+        const eventAdd = ev && ev.hours > 0 ? ev.hours / hoursSoFar : 0;
+        const odf = Math.max(0, odfRaw - exclude) + eventAdd;
+        const pso = numIn("pso") || 0, ocf = (numIn("offDuty") || 0) / 2, aa = numIn("autoAid") || 0;
+        const ee = numIn("ee") ?? inService("engine").length, el = numIn("el") ?? inService("ladder").length, es = numIn("es") ?? inService("service").length;
+        const companies = ee + el + 0.5 * es;
+        if (!(companies > 0)) { useManual("Add the in-service engine, ladder and service companies on Apparatus & equipment, or enter the counts below."); break; }
+        let people = odf + pso / 2 + ocf + aa;
+        const caps = [[12 * (ee + el) + 6 * es, "12 per engine / ladder company and 6 per service company (FSRS 570H)"]];
+        const trained = tm.members ? tm.members - tm.belowMinimum : null;
+        if (trained !== null && trained > 0) caps.push([trained, `members with ${s.targets.minimum}+ training hours (Addendum 570)`]);
+        if (s.ppe !== null && s.ppe !== "" && Number(s.ppe) > 0) caps.push([Number(s.ppe), "PPE ensembles available (Addendum 570)"]);
+        for (const [cap, why] of caps) if (people > cap) { warn.push(`Capped at ${r2(cap)}: ${why}.`); people = cap; }
+        const ccp = 2.5 * people / companies;
+        pct = ccp / def.max; method = fromReport !== null && numIn("onDuty") === null ? "staffing report" : "calculated";
+        detail.push(`On duty: ${r2(odfRaw)} average${numIn("onDuty") === null && st ? ` from the staffing report (${st.days} day(s), ${st.first} to ${st.last})` : " (entered)"}${exclude ? `, less ${r2(exclude)} not counted (incident commander)` : ""}.`);
+        if (ev && (ev.n || ev.held)) detail.push(`Scheduled events with off-duty members: ${r2(ev.hours)} hrs ÷ ${int0(hoursSoFar)} = +${r2(eventAdd)} on duty (Addendum 570A)${ev.held ? `; ${ev.held} line(s), ${r2(ev.held_hours)} hrs, longer than 24 hours not counted (check them in FireWorks)` : ""}.`);
+        if (ocf || pso || aa) detail.push([ocf ? `off-duty / on-call at working fires ${r2(ocf * 2)} ÷ 2 = ${r2(ocf)}` : "", pso ? `public safety officers ${r2(pso)} ÷ 2` : "", aa ? `automatic aid ${r2(aa)}` : ""].filter(Boolean).join("; ") + ".");
+        detail.push(`2.5 × ${r2(people)} ÷ (${ee} engine + ${el} ladder + ½ × ${es} service = ${r2(companies)} companies) = ${r2(ccp)} points${ccp > def.max ? ` (more than ${def.max}: PIAL credits it as "${def.max}+")` : ""}.`);
         if (fireStats.working) detail.push(`Working structure fires this graded year: ${fireStats.working}; average responders ${fireStats.avgResponders ?? "not recorded"}.`);
-        if (s.ppe !== null && s.ppe !== "") detail.push(`PPE ensembles available: ${s.ppe}.`);
+        detail.push(`One more firefighter on duty on average is worth ${r2(2.5 / companies)} points here.`);
         break;
       }
       case "t_facility": {
+        // FSRS 580A: FA = 17 fire building + 10 drill tower + 8 two-acre area; 2021 Addendum Table 1 adds up to 4 for a training library,
+        // audio/visual aids and pump / hydrant cutaways, with FA never above 35. Credit = FA × use (18 hrs per member) ÷ 35.
         const av = inputs.facilities || {};
-        const avail = (av.fireBuilding ? 1.53 : 0) + (av.tower ? 0.9 : 0) + (av.acres2 ? 0.72 : 0);
+        const base = (av.fireBuilding ? 17 : 0) + (av.tower ? 10 : 0) + (av.acres2 ? 8 : 0);
+        const extra = Math.min(4, (av.library === "full" ? 2 : av.library === "partial" ? 1 : 0) + (av.video ? 0.5 : 0) + (av.projector ? 0.5 : 0) + (av.hydrantCut ? 0.5 : 0) + (av.pumpCut ? 0.5 : 0));
+        const fa = Math.min(35, base + extra);
         if (tm.use === null) { useManual("Import the roster and training hours to calculate this."); break; }
-        pct = (avail / 3.15) * tm.use; method = "training data";
-        detail.push(`Facilities available: ${avail ? [av.fireBuilding && "fire building", av.tower && "drill tower", av.acres2 && "2-acre area"].filter(Boolean).join(", ") : "none ticked"}; use ${Math.round(tm.use * 100)}% of ${s.targets.facility} hrs/member.`);
+        pct = (fa / 35) * tm.use; method = "training data";
+        detail.push(`Facilities used: ${base ? [av.fireBuilding && "fire building", av.tower && "drill tower", av.acres2 && "2-acre area"].filter(Boolean).join(", ") : "none ticked"}${extra ? ` + ${extra} for library / aids / cutaways (Addendum)` : ""} = ${r2(fa)} of 35; use ${Math.round(tm.use * 100)}% of ${s.targets.facility} hrs/member.`);
         break;
       }
       case "t_company": case "t_officer_cert": case "t_officer_ce": case "t_driver": case "t_new_driver": case "t_hazmat": case "t_recruit": case "t_ifsac": {
@@ -580,6 +632,8 @@ export async function compute(opts = {}) {
         pct = v; method = "training data";
         detail.push(`${Math.round(v * 1000) / 10}% of ${what}${project && !["t_officer_cert", "t_new_driver", "t_recruit"].includes(def.kind) ? ", projected for the full year at the current pace" : ""}.`);
         if (def.kind === "t_ifsac") detail.push(`${Math.round(v * tm.members)} of ${tm.members} members qualify.`);
+        if (tm.partYear && ["t_company", "t_officer_ce", "t_driver", "t_hazmat"].includes(def.kind)) detail.push(`${tm.partYear} member(s) on the roster for only part of the graded year are held to their share of the target (hire / separation dates).`);
+        if (def.kind === "t_company") detail.push("Hours over 16 in a month don't carry to other months, and one member's extra hours never cover another's (FSRS 580B; 2021 Addendum 580).");
         break;
       }
       case "t_preplan": {
@@ -804,6 +858,18 @@ export const IMPORTS = {
     total: ["total processing", "totalprocessing", "total", "total time"] },
     need: [["incident"], ["alarm", "process", "total"]],
     help: "FireWorks Alarm Processing Custom Report (Excel or CSV): CADNumber, IncidentDate, PSAPTime, Entered Queue, AlarmTime, Call Talking, SG Processing, Total Processing. Used for 420-A-2 alarm processing (64 s / 106 s). Addresses in the report are ignored. Re-importing replaces the calls between the first and last date in the file." },
+  staffing: { label: "On-duty staffing (571)", fields: {
+    day: ["day"], date: ["date", "shift date"], on_duty: ["on duty", "on duty strength", "on duty staffing", "staffing", "on duty firefighters"],
+    ...Object.fromEntries(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+      .map((m, i) => [`m${i + 1}`, [m, m.slice(0, 3)]])) },
+    need: [["day", "date"], ["m1", "on_duty"]],
+    help: "FireWorks' Annual Staffing Breakdown for ISO PIAL works as is (a day-by-month grid of on-duty strength; it has no year, so the graded year in Settings is used). Or one row per day: Date, On duty. On-duty firefighters at the stations, averaged over the year (FSRS 570A); don't count the incident commander. Re-importing replaces the days in the file." },
+  events: { label: "Scheduled events, off-duty / volunteer (571)", fields: {
+    title: ["title", "event", "class", "description"], date: ["date", "event date", "start date"], length: ["length", "duration", "hours each", "length hours"],
+    people: ["of firefighters off duty volunteer", "firefighters off duty volunteer", "off duty volunteer", "off duty", "attendees", "people", "firefighters", "members"],
+    total: ["totalhours", "total hours", "total"] },
+    need: [["date"], ["total", "length"]],
+    help: "FireWorks' PIAL Additional Staffing works as is: scheduled trainings, meetings and workdays in the district attended by off-duty or volunteer members, with apparatus and gear at hand (2021 Addendum 570A). Their hours ÷ 8,760 are added to the on-duty average. Lines longer than 24 hours are imported but not counted until you check them. Re-importing replaces the events between the first and last date in the file." },
   tests: { label: "Test and review records", fields: {
     type: ["type", "test type", "kind", "record type"], subject: ["unit", "subject", "apparatus", "hydrant", "site", "sop", "item"],
     date: ["date", "test date", "review date", "inspection date"], result: ["result", "passed", "pass fail", "status"], notes: ["notes", "comments"] },
@@ -861,7 +927,7 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
   const byEmp = new Map(members.filter(m => m.employee_id).map(m => [m.employee_id.toLowerCase(), m.key]));
   const byName = new Map(members.map(m => [nameKey(m.name), m.key]));
   const memberKey = (emp, name) => (emp && byEmp.get(emp.toLowerCase())) || (name && byName.get(nameKey(name))) || (emp ? emp : name.toLowerCase());
-  let notCounted = 0, dupes = 0;
+  let notCounted = 0, dupes = 0, totalsSkipped = 0, footerAvg = null;
   const seenTraining = new Map();
   rows.slice(1).forEach((r, i) => {
     const line = i + 2;
@@ -916,6 +982,35 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
         const total = okSecs(dtSecs(psap, alarm) ?? parseSecs(get(r, "total")));
         if (proc === null && total === null) throw new Error("no processing time");
         out.push({ incident: inc.slice(0, 60), alarm_date: date, psap_at: psap, queued_at: queued, alarm_at: alarm, talk_s: talk, process_s: proc, total_s: total });
+      } else if (kind === "staffing") {
+        const val = v => { const s = String(v ?? "").trim(); if (!s) return null; const n = Number(s.replace(/,/g, "")); if (!Number.isFinite(n) || n < 0 || n > 1000) throw new Error(`bad staffing "${s}"`); return n; };
+        if (idx.day !== undefined && idx.m1 !== undefined) {
+          const day = Number(get(r, "day"));
+          if (!Number.isInteger(day) || day < 1 || day > 31) {                                     // "Month Avg" and other summary lines
+            const fm = r.join(" ").match(/total avg[^:]*:\s*([\d.]+)/i); if (fm) footerAvg = Number(fm[1]);
+            totalsSkipped++; return;
+          }
+          for (let m = 1; m <= 12; m++) {
+            const n = val(get(r, `m${m}`)); if (n === null) continue;
+            const d = `${opts.year}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            if (!isDay(d) || new Date(d + "T00:00:00Z").getUTCMonth() !== m - 1) continue;          // Feb 30 and the like
+            out.push({ day: d, on_duty: n });
+          }
+        } else {
+          const d = parseDate(get(r, "date")); if (!d) { if (!get(r, "date") || /avg|average|total/i.test(get(r, "date"))) { totalsSkipped++; return; } throw new Error("bad date"); }
+          const n = val(get(r, "on_duty")); if (n === null) throw new Error("no on-duty number");
+          out.push({ day: d, on_duty: n });
+        }
+      } else if (kind === "events") {
+        const d = parseDate(get(r, "date"));
+        if (!d) { if (/total/i.test(r.join(" ")) || !get(r, "date")) { totalsSkipped++; return; } throw new Error("bad date"); }
+        const len = get(r, "length") ? parseHours(get(r, "length")) : null, ppl = get(r, "people") ? parseHours(get(r, "people")) : null;
+        let total = get(r, "total") ? parseHours(get(r, "total")) : null;
+        if (total === null && len !== null) total = len * (ppl ?? 1);
+        if (total === null || total < 0) throw new Error("no hours");
+        const long = len !== null && len > 24;
+        out.push({ event_date: d, title: get(r, "title").slice(0, 200), length_h: len, people: ppl, total_h: Math.min(total, 99999999), counted: !long,
+          note: long ? `Listed as ${len} hours long; not counted until checked` : "" });
       } else if (kind === "fires") {
         const inc = get(r, "incident").replace(/\.0$/, ""), date = parseDate(get(r, "date"));
         if (!inc || !date) throw new Error("needs incident and date");
@@ -949,6 +1044,14 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
   }
   if (kind === "training") info = [notCounted ? `${notCounted} line(s) for certifications that aren't PIAL training (Communications, EMS, CRR...) left out` : "",
     dupes ? `${dupes} class(es) credited to two PIAL certifications counted once` : ""].filter(Boolean).join("; ");
+  if (kind === "staffing" && out.length) {
+    const days = out.map(x => x.day).sort();
+    info = `${out.length} day(s), ${days[0]} to ${days[days.length - 1]}${idx.m1 !== undefined ? ` (the file has no year: taken as ${opts.year}, the graded year in Settings)` : ""}; average on duty ${r2(out.reduce((a, x) => a + x.on_duty, 0) / out.length)} (the mean of the days)${footerAvg !== null && Math.abs(footerAvg - out.reduce((a, x) => a + x.on_duty, 0) / out.length) >= 0.05 ? `. The report's footer says ${footerAvg}: check which dates it covers` : ""}`;
+  }
+  if (kind === "events" && out.length) {
+    const held = out.filter(x => !x.counted);
+    info = `${out.length} event line(s), ${r2(out.filter(x => x.counted).reduce((a, x) => a + x.total_h, 0))} hours counted${held.length ? `; ${held.length} line(s) longer than 24 hours not counted until checked (${held.slice(0, 3).map(x => `${x.title || "untitled"} ${x.length_h} h`).join(", ")})` : ""}`;
+  }
   if (kind === "fires" && out.length) {
     const known = out.filter(x => x.working !== null);
     info = `${out.length} alarm(s)${known.length ? `, ${known.filter(x => x.working).length} working` : ""}${out.some(x => x.incident_type) ? `; ${out.filter(x => deployRe(settingsNow).test(x.incident_type)).length} count for 561 (incident types ${settingsNow.deployTypes})` : ""}`;
@@ -1002,6 +1105,22 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
           ON CONFLICT (incident) DO UPDATE SET alarm_date = EXCLUDED.alarm_date, psap_at = EXCLUDED.psap_at, queued_at = EXCLUDED.queued_at, alarm_at = EXCLUDED.alarm_at,
             talk_s = EXCLUDED.talk_s, process_s = EXCLUDED.process_s, total_s = EXCLUDED.total_s, import_id = EXCLUDED.import_id`, p);
       }
+    } else if (kind === "staffing") {
+      const m = new Map(out.map(x => [x.day, x])); const list = [...m.values()]; skipped += out.length - list.length;
+      const days = list.map(x => x.day).sort();
+      const del = await c.query("DELETE FROM pial_staffing WHERE day = ANY(string_to_array($1, ',')::date[])", [days.join(",")]);
+      notes = `${days[0]} to ${days[days.length - 1]}${del.rowCount ? `; replaced ${del.rowCount} day(s)` : ""}`;
+      for (let i = 0; i < list.length; i += 400) {
+        const chunk = list.slice(i, i + 400), p = [];
+        const v = chunk.map(x => { const b = p.length; p.push(x.day, x.on_duty, imp); return `($${b + 1},$${b + 2},$${b + 3})`; });
+        await c.query(`INSERT INTO pial_staffing (day, on_duty, import_id) VALUES ${v.join(",")}`, p);
+      }
+    } else if (kind === "events") {
+      const dates = out.map(x => x.event_date).sort(), from = dates[0], to = dates[dates.length - 1];
+      const del = await c.query("DELETE FROM pial_events WHERE event_date BETWEEN $1 AND $2", [from, to]);
+      notes = `${from} to ${to}${del.rowCount ? `; replaced ${del.rowCount} earlier line(s)` : ""}`;
+      for (const x of out) await c.query("INSERT INTO pial_events (event_date, title, length_h, people, total_h, counted, note, import_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [x.event_date, x.title, x.length_h, x.people, x.total_h, x.counted, x.note, imp]);
     } else if (kind === "fires") {
       // a file fills in what it has and keeps the rest (the 1710 report has times and types, the Alarm Response list Comm/Res)
       for (const x of out) await c.query(`INSERT INTO pial_fires (incident, alarm_date, alarm_time, prop_type, working, responders, first_engine_s, full_s, incident_type, event_type, cad_number)

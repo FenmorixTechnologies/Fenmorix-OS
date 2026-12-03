@@ -1,9 +1,9 @@
 {
-  "version": "2026.12.03.1",
+  "version": "2026.12.03.2",
   "notes": [
-    "PIAL tracker: FireWorks' own PIAL reports now import as they are. Roster: PIAL Departmental Roster (By Grading Year). Training hours: PIAL Certification Hours Detailed (PIAL certifications only; Facility (Drills) counts as training-ground hours; a class listed under two PIAL certifications counts once; multi-day classes accepted). Fire responses: PIAL 1710 Report Detailed, then the PIAL - Alarm Response list, which fills in Commercial/Residential without erasing the response times.",
-    "561 deployment from fire reports now uses only the incident types set in PIAL \u203a Settings (default 111, matching FireWorks' 1710 Report (111 Only)). Names match whether a report writes Last First or First Last.",
-    "PIAL \u203a Fire responses: the worksheets show each call's incident type and CAD event type; a CAD call counts as reported when its CAD number is in the fire reports.",
-    "PIAL \u203a Fire responses: structure fires from CAD fill the Working / Non-working worksheets by nature (from 2026.12.02.1)."
+    "PIAL tracker follows the 2021 Louisiana Addendum and the 2012 FSRS for training and personnel. Company training stays capped at 16 hours per member per month, with no carrying between months or members (FSRS 580B; Addendum 580: one member's extra hours never cover another's).",
+    "Members on the roster for only part of the graded year (hired or separated mid-year) are now held to their share of each yearly training target, by their hire and separation dates. The training worksheet marks them \"part year\".",
+    "571 Personnel is now calculated: 2.5 × firefighters ÷ (engine + ladder companies + ½ × service companies). On-duty average from FireWorks' Annual Staffing Breakdown for ISO PIAL (new import), plus scheduled events with off-duty members from PIAL Additional Staffing (new import; hours ÷ 8,760), plus off-duty responders at working fires at one-half each. Capped at 12 per engine/ladder and 6 per service company, members with 12+ training hours and PPE ensembles. Engine/ladder/service counts come from the apparatus list or can be entered on the item.",
+    "580-A training facilities: the Addendum's Table 1 credit for a training library, audio/visual aids and pump / hydrant cutaways (up to 4, 35 at most)."
   ]
 }
