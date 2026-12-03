@@ -82,7 +82,7 @@ function PersonView({ query, year, onBack, canEdit, onChanged }) {
       <div style={{ ...cardStyle, marginTop: 6 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
           <div style={{ fontSize: 20, fontWeight: 800, color: INK, flex: 1 }}>{d.person.name}</div>
-          <div style={{ fontSize: 13, color: INK_SOFT }}>{d.person.title}{d.person.title ? " · " : ""}<b style={{ color: INK }}>{h1(d.totalHours)} h</b> logged in {year}</div>
+          <div style={{ fontSize: 13, color: INK_SOFT }}>{d.person.title}{d.person.title ? " · " : ""}<b style={{ color: INK }}>{h1(d.totalHours)} h</b> logged in {year}{d.person.noAccount ? " · no " + PN + " account yet" : ""}</div>
           <button style={btn("outline")} onClick={() => printPerson(d, year)}><Printer size={14} /> Print</button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10, marginTop: 12 }}>
@@ -145,7 +145,7 @@ function PeopleTable({ rows, onOpen, extra }) {
                 <td style={td}><span style={{ fontWeight: 700, color: INK }}>{p.name}</span>
                   {p.onNow && <span style={{ fontSize: 10.5, fontWeight: 800, color: SAGE, marginLeft: 6 }}>ON NOW</span>}
                   {p.trade && <span style={{ fontSize: 10.5, fontWeight: 800, color: AMBER, marginLeft: 6 }}>TRADE</span>}
-                  <div style={{ fontSize: 11.5, color: INK_SOFT }}>{[p.title, p.schedules?.join(", ")].filter(Boolean).join(" · ")}{!p.userId && p.schedules ? " · no " + PN + " account" : ""}</div></td>
+                  <div style={{ fontSize: 11.5, color: INK_SOFT }}>{[p.title, p.schedules?.join(", ")].filter(Boolean).join(" · ")}{(!p.userId && p.schedules) || p.noAccount ? " · no " + PN + " account yet" : ""}</div></td>
                 <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap" }}>{h1(p.totalHours)} h</td>
                 <td style={td}><MissingChips reqs={p.requirements} /></td>
               </tr>
@@ -664,8 +664,8 @@ export default function TrainingModule({ onBack, init }) {
   else if (tab === "crew") page = <Crew year={year} onOpen={p => setPerson(p.userId ? { user: p.userId } : { name: p.name })} />;
   else if (tab === "everyone") page = (
     <>
-      {d.unlinked.length > 0 && <div style={{ ...cardStyle, fontSize: 13, color: AMBER, marginBottom: 10 }}>Hours for {d.unlinked.length} name{d.unlinked.length === 1 ? "" : "s"} in FireWorks don't match a {PN} account: {d.unlinked.slice(0, 10).map(u => u.name).join(", ")}{d.unlinked.length > 10 ? "…" : ""}. They link automatically once the name or employee number matches.</div>}
-      <PeopleTable rows={d.people} onOpen={p => setPerson({ user: p.id })} />
+      {d.unlinked.length > 0 && <div style={{ ...cardStyle, fontSize: 13, color: INK_SOFT, marginBottom: 10 }}>{d.unlinked.length} {d.unlinked.length === 1 ? "person has" : "people have"} training in FireWorks but no {PN} account yet. They're in the list below (marked "no {PN} account yet") and their hours move to their account automatically once it's made with the same name or employee number.</div>}
+      <PeopleTable rows={d.people} onOpen={p => setPerson(p.id ? { user: p.id } : { name: p.name })} />
     </>
   );
   else if (tab === "enter") page = <EnterHours roster={roster} categories={d.categories || []} toast={toast} onDone={load} />;

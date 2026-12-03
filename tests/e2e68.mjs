@@ -131,5 +131,17 @@ check("Training import reads PIAL Certification Hours Detailed (credited hours, 
   r.s === 200 && r.j.preview.rows === 2 && r.j.preview.hours === 189 && r.j.preview.unmatchedCount === 0, JSON.stringify(r.j).slice(0, 400));
 r = await api("/api/training/import", { fileName: xlsxName("PIAL_Training_Certification_Progress"), data: Buffer.from(csv([["StaffName", "CertificateName"], ["Admin Mike", "FF II"]])).toString("base64"), preview: true });
 check("Training import sends the certification progress report to PIAL › Imports › Certifications", r.s === 400 && /PIAL › Imports › Certifications/.test(r.j.error), JSON.stringify(r.j));
+// People without an account yet: listed in Training with their hours (roster names + FireWorks names), opened by name
+const TL = [["Name", "Certification", "Subject", "Date", "Title", "CertificationHours", "Counts Towards Certification"],
+  ["Lane Casey", "01 PIAL - Firefighter/Operator", "Company", `${year}-08-03 08:00:00`, "Ladders", 4, "Yes"]];
+r = await api("/api/training/import", { fileName: "Rep_PIAL_Certification_Hours_Detailed.csv", data: Buffer.from(csv(TL)).toString("base64") });
+check("training for someone with no account imports", r.s === 200, JSON.stringify(r.j).slice(0, 200));
+const tw = (await api("/api/training")).j;
+const casey = tw.people.find(x => /casey/i.test(x.name)), jordan = tw.people.find(x => /jordan/i.test(x.name));
+check("Training lists people with no account: hours by name, roster members with none (once each)",
+  casey && casey.noAccount && casey.totalHours === 4 && jordan && jordan.noAccount && jordan.title === "Firefighter" && tw.people.filter(x => /casey/i.test(x.name)).length === 1,
+  JSON.stringify(tw.people.map(x => [x.name, x.noAccount, x.totalHours, x.title])));
+const pv = (await api(`/api/training/person?name=${encodeURIComponent("Casey Lane")}&year=${year}`)).j;
+check("opening a person with no account by the roster's name order shows the FireWorks hours", pv.person.noAccount && pv.records.length === 1 && pv.totalHours === 4, JSON.stringify(pv).slice(0, 300));
 console.log(results.join("\n")); console.log(`${results.filter(x => x.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);

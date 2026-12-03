@@ -184,6 +184,13 @@ export async function access(user) {
 }
 const today = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 10); };
 
+// The FireWorks roster imported in PIAL (pial_members): members during the year, with rank as the title ("21 Firefighter / Operator" -> "Firefighter / Operator")
+async function rosterPeople(year) {
+  try {
+    return (await pool.query(`SELECT name, rank, position FROM pial_members WHERE (end_date IS NULL OR end_date >= $1::date) AND (hire_date IS NULL OR hire_date <= $2::date)`,
+      [`${year}-01-01`, `${year}-12-31`])).rows.map(m => ({ name: m.name, title: String(m.rank || m.position || "").replace(/^\d+\s*/, "").trim() }));
+  } catch { return []; }
+}
 async function people() {
   return (await pool.query(`SELECT u.id, u.full_name AS name, u.job_title AS title, u.station, u.employee_number AS emp, d.name AS division
     FROM users u LEFT JOIN divisions d ON d.id = u.division_id WHERE u.active ORDER BY u.full_name`)).rows;
@@ -192,14 +199,16 @@ export async function recordsFor(year, { userIds = null, names = null } = {}) {
   const rows = (await pool.query(
     `SELECT id, user_id, person_name, to_char(day, 'YYYY-MM-DD') AS day, hours::float AS hours, certification, category, fw_category, topic, instructor, source, drill_id, delivery
        FROM training_records WHERE day BETWEEN $1 AND $2 AND superseded_by IS NULL ORDER BY day`, [`${year - 2}-01-01`, `${year}-12-31`])).rows;
-  return rows.filter(r => (!userIds || userIds.has(r.user_id)) || (names && names.has(normName(r.person_name))));
+  // names match whatever the word order ("Abshire Zachary" = "Zachary Abshire")
+  const keys = names ? new Set([...names].map(anyOrder)) : null;
+  return rows.filter(r => (!userIds || userIds.has(r.user_id)) || (keys && keys.has(anyOrder(r.person_name))));
 }
 
 // Group records by person: account id, else the name as written
 export function byPerson(records) {
   const m = new Map();
   for (const r of records) {
-    const k = r.user_id || `name:${normName(r.person_name)}`;
+    const k = r.user_id || `name:${anyOrder(r.person_name)}`;
     if (!m.has(k)) m.set(k, []);
     m.get(k).push(r);
   }
@@ -209,7 +218,7 @@ export function byPerson(records) {
 // Link imported rows to accounts by employee number, then by unique name
 // "Abshire Zachary" (FireWorks' PIAL reports, last name first without a comma) and "Zachary Abshire" are the same person when the
 // words match and no one else has the same words
-const anyOrder = s => normName(s).split(" ").filter(Boolean).sort().join(" ");
+function anyOrder(s) { return normName(s).split(" ").filter(Boolean).sort().join(" "); }
 function anyOrderMap(ppl) { const m = new Map(); for (const p of ppl) { const k = anyOrder(p.name); m.set(k, m.has(k) ? null : p); } return m; }
 async function linkRecords(c = pool) {
   const ppl = await people();
@@ -368,6 +377,26 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
     const list = acc.view ? ppl.map(p => ({ id: p.id, name: p.name, title: p.title || "", division: p.division || "", station: p.station || "",
       ...summarize(p, grouped.get(p.id) || [], s.requirements, s, year, asOf) })) : [];
     const unlinked = acc.view ? [...grouped.entries()].filter(([k]) => k.startsWith("name:")).map(([k, rs]) => ({ name: rs[0].person_name, records: rs.length })) : [];
+    // People with no account yet: everyone on the FireWorks roster (PIAL › Imports) for this year, plus anyone with hours under a name
+    // that matches no account. They're listed with their training so the records can be checked before accounts exist.
+    if (acc.view) {
+      const accountKeys = new Set(ppl.map(p => anyOrder(p.name)));
+      const extra = new Map();
+      for (const m of await rosterPeople(year)) {
+        const k = anyOrder(m.name);
+        if (k && !accountKeys.has(k) && !extra.has(k)) extra.set(k, { name: m.name, title: m.title, recs: [] });
+      }
+      for (const [k, rs] of grouped) {
+        if (!k.startsWith("name:")) continue;
+        const key = k.slice(5), e = extra.get(key) || { name: rs[0].person_name, title: "", recs: [] };
+        e.recs = rs; extra.set(key, e);
+      }
+      for (const e of extra.values()) {
+        if (!e.title && !e.recs.length) continue;      // roster rows with no rank and no training: FireWorks' own logins ("admin epr")
+        list.push({ id: null, noAccount: true, name: e.name, title: e.title, division: "", station: "", ...summarize({ title: e.title }, e.recs, s.requirements, s, year, asOf) });
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    }
     const seen = (await pool.query("SELECT fw_category AS name, count(*)::int AS n FROM training_records WHERE fw_category <> '' GROUP BY fw_category ORDER BY n DESC LIMIT 200")).rows;
     const catList = new Map();
     for (const c of s.fwCategories) catList.set(c.name.toLowerCase(), { name: c.name, archived: !!c.archived, n: 0 });
@@ -400,7 +429,7 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
     const grouped = byPerson(recs);
     const crew = [...seen.entries()].map(([k, e]) => {
       const p = byName.get(k);
-      const rs = p ? [...(grouped.get(p.id) || []), ...(grouped.get(`name:${k}`) || [])] : (grouped.get(`name:${k}`) || []);
+      const rs = p ? [...(grouped.get(p.id) || []), ...(grouped.get(`name:${anyOrder(k)}`) || [])] : (grouped.get(`name:${anyOrder(k)}`) || []);
       return { name: p?.name || e.name, userId: p?.id || null, title: p?.title || "", onNow: e.onNow, trade: e.trade, schedules: [...e.schedules],
         ...summarize(p || { title: "" }, rs, s.requirements, s, year, asOf) };
     }).sort((x, y) => x.name.split(" ").slice(-1)[0].localeCompare(y.name.split(" ").slice(-1)[0]) || x.name.localeCompare(y.name));
@@ -414,9 +443,10 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
     const s = await settings();
     const p = isUuid(uid) ? (await people()).find(x => x.id === uid) : null;
     const recs = await recordsFor(year, p ? { userIds: new Set([p.id]), names: new Set([normName(p.name)]) } : { userIds: new Set(), names: new Set([normName(name)]) });
+    const rosterTitle = p ? "" : ((await rosterPeople(year)).find(m => anyOrder(m.name) === anyOrder(name))?.title || "");
     return send(res, 200, {
-      person: { id: p?.id || null, name: p?.name || name, title: p?.title || "" },
-      ...summarize(p || { title: "" }, recs, s.requirements, s, year, asOf),
+      person: { id: p?.id || null, name: p?.name || name, title: p?.title || rosterTitle, noAccount: !p },
+      ...summarize(p || { title: rosterTitle }, recs, s.requirements, s, year, asOf),
       records: recs.filter(r => r.day.slice(0, 4) === String(year)).reverse()
         .map(r => ({ ...r, iso: [...isoKinds(r, s.catmap, s.fwmap)].map(k => ISO_KINDS[k] ? k : "other") })),
     });

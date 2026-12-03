@@ -486,6 +486,10 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   PIAL Certification Hours Detailed imports there too; hours limit 400 (constraint relaxed); file names of reports that belong elsewhere
   (certification progress, roster, hours summaries, content/category lists) get a "goes in ..." 400. `anyOrder()` names: a row whose name
   matches no account exactly takes the account with the same words in any order (unique), also in linkRecords. In-file dedupe uses a Set.
+  People without accounts (Michael 12/2026: accounts come later, records must be checkable now): GET /api/training `people` adds `noAccount`
+  rows (id null) = `rosterPeople(year)` (pial_members in the year, title = rank without its number; rows with no rank and no records skipped =
+  FireWorks logins) + unlinked record names, merged by `anyOrder`; byPerson keys `name:<anyOrder>`; recordsFor `names` match by anyOrder;
+  GET person?name= gives the roster title and `noAccount`. Company/Shift views (trainingPlus) still list accounts only.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document

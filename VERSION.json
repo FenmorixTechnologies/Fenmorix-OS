@@ -1,6 +1,7 @@
 {
-  "version": "2026.12.03.4",
+  "version": "2026.12.03.5",
   "notes": [
+    "Training: people who don't have an account yet are listed with their training (everyone on the FireWorks roster imported in PIAL, plus any name with hours in FireWorks), marked \"no account yet\", and open by name. Their hours move to their account automatically once it's made with the same name or employee number. Names match in either order (\"Abshire Zachary\" = \"Zachary Abshire\").",
     "Training › Import from FireWorks now takes PIAL Certification Hours Detailed (the credited hours; lines that don't count toward a certification are left out; multi-day classes up to 400 hours). Names written last name first (\"Abshire Zachary\") are matched to the person's account.",
     "Dropping the certification progress report (or another report that belongs elsewhere) on Training › Import now says where it goes: certifications go in PIAL › Imports › Certifications.",
     "PIAL › Imports knows FireWorks' report names: a known report dropped on the wrong import is refused with where it goes (for example the certification-hours summary can no longer replace the roster). Reports the tracker doesn't read are refused too.",
