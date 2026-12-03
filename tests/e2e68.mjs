@@ -143,5 +143,33 @@ check("Training lists people with no account: hours by name, roster members with
   JSON.stringify(tw.people.map(x => [x.name, x.noAccount, x.totalHours, x.title])));
 const pv = (await api(`/api/training/person?name=${encodeURIComponent("Casey Lane")}&year=${year}`)).j;
 check("opening a person with no account by the roster's name order shows the FireWorks hours", pv.person.noAccount && pv.records.length === 1 && pv.totalHours === 4, JSON.stringify(pv).slice(0, 300));
+// The state courses (ethics, harassment, cybersecurity) are in Personnel Incident and Training Records, mixed with incident runs and
+// apparatus lines; FireWorks shows the harassment assignment as 3,113 hours. The Ladders class is also in Cert Hours Detailed (above).
+const PR = [["Name", "Rank", "Date", "RecordType", "Record", "Internal Incident #", "AdditionalInfo", "Subject", "SubSubject", "Hours", "TotalHours"],
+  ["Engine 653", "", `${year}-08-20 09:00:00`, "Training/Activities", "Wildland and Ground Cover Fires", "", "Assignment", "Fire", "Company", 3, 3],
+  ["Casey Lane", "21 Firefighter", `${year}-01-01 00:00:00`, "Incident", "Incident #: 1 / CAD#: 2", "241041", "123 Main St", "Technical", "571 Standby", 0.35, 3000],
+  ["Casey Lane", "21 Firefighter", `${year}-01-22 06:00:00`, "Training/Activities", "Preventing Sexual Harassment For All Employees", "", "Assignment", "Administration", "Compliance", 3113, 3000],
+  ["Casey Lane", "21 Firefighter", `${year}-02-28 08:29:00`, "Training/Activities", "Louisiana Ethics Training", "", "Assignment", "Administration", "Compliance", 1, 3000],
+  ["Casey Lane", "21 Firefighter", `${year}-05-19 08:00:00`, "Training/Activities", "Cybersecurity Training", "", "Assignment", "Administration", "Compliance", 1, 3000],
+  ["Casey Lane", "21 Firefighter", `${year}-08-03 08:00:00`, "Training/Activities", "Ladders", "", "Assignment", "Fire", "Company", 4, 3000]];
+const prName = "Rep_Personnel_Incident_and_Training_Records.csv", prData = Buffer.from(csv(PR)).toString("base64");
+r = await api("/api/training/import", { fileName: prName, data: prData, preview: true });
+check("Personnel Incident and Training Records: incident runs and apparatus left out, 3,113-hour line kept as a completion, class already in from Cert Hours Detailed not doubled",
+  r.s === 200 && r.j.preview.notTraining === 2 && r.j.preview.impossible === 1 && r.j.preview.newRows === 3 && r.j.preview.hours === 2 && r.j.preview.duplicates === 1, JSON.stringify(r.j).slice(0, 500));
+r = await api("/api/training/import", { fileName: prName, data: prData });
+const pc = (await api(`/api/training/person?name=${encodeURIComponent("Lane Casey")}&year=${year}`)).j;
+const st = Object.fromEntries((pc.requirements || []).filter(q => q.group === "State").map(q => [q.id, q]));
+check("the state ethics, harassment and cybersecurity courses show as done (harassment despite FireWorks' 3,113 hours)",
+  ["la-ethics", "la-harassment", "la-cyber"].every(k => st[k] && st[k].missing === 0) && pc.totalHours === 6, JSON.stringify({ st, total: pc.totalHours }).slice(0, 500));
+check("the class titles come in from the Record column", pc.records.some(x => /Louisiana Ethics/.test(x.topic)), JSON.stringify(pc.records).slice(0, 300));
+// The other order: Personnel records first, then Cert Hours Detailed for the same class replaces the plain row (keeps its subject)
+const P2 = [PR[0], ["Casey Lane", "21 Firefighter", `${year}-09-09 08:00:00`, "Training/Activities", "Search and Rescue", "", "Assignment", "Fire", "Company", 2, 3000]];
+await api("/api/training/import", { fileName: prName, data: Buffer.from(csv(P2)).toString("base64") });
+const C2 = [TL[0], ["Lane Casey", "01 PIAL - Firefighter/Operator", "Company", `${year}-09-09 08:00:00`, "Search and Rescue", 2, "Yes"]];
+r = await api("/api/training/import", { fileName: "Rep_PIAL_Certification_Hours_Detailed.csv", data: Buffer.from(csv(C2)).toString("base64") });
+const pc2 = (await api(`/api/training/person?name=${encodeURIComponent("Lane Casey")}&year=${year}`)).j;
+const sr = pc2.records.filter(x => /Search and Rescue/.test(x.topic));
+check("Cert Hours Detailed after Personnel records: the class is replaced, not doubled, and keeps the PIAL certification",
+  r.j.imported?.replaces === 1 && sr.length === 1 && /PIAL/.test(sr[0].certification) && pc2.totalHours === 8, JSON.stringify({ imp: r.j.imported?.replaces, sr, t: pc2.totalHours }).slice(0, 400));
 console.log(results.join("\n")); console.log(`${results.filter(x => x.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);

@@ -52,11 +52,11 @@ export const DEFAULT_REQUIREMENTS = [
   { id: "iso-hazmat", label: "Hazmat", group: "ISO", hours: 6, period: "year", counts: "iso:hazmat", titles: "", divisions: "suppression|operations",
     note: "ISO / PIAL: 6 hours a year of hazardous materials training." },
   // Louisiana: every public employee, every calendar year (FireWorks "10- State Mandated Training")
-  { id: "la-ethics", label: "Ethics", group: "State", hours: 1, period: "year", counts: "ethics", titles: "",
+  { id: "la-ethics", completion: true, label: "Ethics", group: "State", hours: 1, period: "year", counts: "ethics", titles: "",
     note: "Louisiana Code of Governmental Ethics: 1 hour each calendar year (R.S. 42:1170)." },
-  { id: "la-harassment", label: "Sexual harassment prevention", group: "State", hours: 1, period: "year", counts: "sexual harass", titles: "",
+  { id: "la-harassment", completion: true, label: "Sexual harassment prevention", group: "State", hours: 1, period: "year", counts: "sexual harass", titles: "",
     note: "Louisiana: 1 hour each calendar year (R.S. 42:343)." },
-  { id: "la-cyber", label: "Cybersecurity awareness", group: "State", hours: 1, period: "year", counts: "cybersecurity, cyber security", titles: "",
+  { id: "la-cyber", completion: true, label: "Cybersecurity awareness", group: "State", hours: 1, period: "year", counts: "cybersecurity, cyber security", titles: "",
     note: "Louisiana: annual cybersecurity training for public employees who use a computer (R.S. 42:1267). Set the hours to what FireWorks credits." },
   // National Registry recertification, every 2 years: only for people who log hours under that certification
   { id: "ems-emt", label: "EMT continuing education", group: "EMS", hours: 40, period: "2years", counts: "emt training hours", holders: "EMT Training Hours", titles: "",
@@ -164,6 +164,10 @@ export function summarize(person, records, reqs, st, year, asOf) {
       for (const r of rows) byMonth.set(r.day.slice(0, 7), (byMonth.get(r.day.slice(0, 7)) || 0) + Number(r.hours));
       done = [...byMonth.values()].reduce((s, h) => s + Math.min(h, req.monthlyCap), 0);
     } else done = rows.reduce((s, r) => s + Number(r.hours), 0);
+    // "Done once completed": the state courses count when FireWorks shows them taken, whatever hours it lists (its "Preventing Sexual
+    // Harassment" assignment shows 3,113 hours, the time the assignment was open)
+    const completion = req.completion ?? ["la-ethics", "la-harassment", "la-cyber"].includes(req.id);
+    if (completion && rows.length) done = Math.max(done, req.hours);
     // On pace: the share of the period gone by (whole-year requirements only)
     let pace = null;
     if ((req.period || "year") === "year" && asOf.slice(0, 4) === String(year)) {
@@ -246,11 +250,14 @@ const FIELDS = {
   counts: ["counts towards certification", "counts toward certification"],
   certification: ["certification", "certification name", "certification title", "cert", "program"],
   category: ["subject", "subject name"],
-  fwCategory: ["category", "training category", "category name", "class category", "course category", "type", "training type", "class type", "iso category", "code", "training code"],
-  topic: ["content title", "content", "content name", "class", "class name", "course", "course name", "course title", "topic", "title", "description", "training", "session", "session name", "class description", "activity"],
+  fwCategory: ["sub subject", "subsubject", "category", "training category", "category name", "class category", "course category", "type", "training type", "class type", "iso category", "code", "training code"],
+  // "Record" = the class title in FireWorks' Personnel Incident and Training Records (RecordType says Training/Activities or Incident)
+  recordType: ["record type"],
+  topic: ["content title", "content", "content name", "record", "class", "class name", "course", "course name", "course title", "topic", "title", "description", "training", "session", "session name", "class description", "activity"],
   instructor: ["instructor", "instructors", "lead instructor", "taught by"],
   classId: ["class id", "course id", "session id", "record id", "training id", "class number", "event id"],
 };
+const APPARATUS_NAME = /^(engine|ladder|truck|medic|rescue|squad|tanker|tender|brush|quint|tower|battalion|unit|car|boat|hazmat|utility|reserve)\s*-?\s*\d+\b/i;
 const norm = h => String(h || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const normCamel = h => norm(String(h || "").replace(/([a-z])([A-Z])/g, "$1 $2"));
 function findHeader(rows) {
@@ -288,21 +295,28 @@ async function parseImport(fileName, data) {
     const rows = sh.rows.map(r => Array.from(r, v => (v === null || v === undefined ? "" : v)));
     const f = findHeader(rows);
     if (!f) continue;
-    const out = [], bad = [];
+    const out = [], bad = [], impossibleRows = []; let notTraining = 0;
     rows.slice(f.h + 1).forEach((r, i) => {
       if (!r.some(v => String(v).trim())) return;
       const g = k => (f.idx[k] === undefined ? "" : String(r[f.idx[k]] ?? "").trim());
       const name = g("name") || [g("first"), g("last")].filter(Boolean).join(" ");
+      // Personnel Incident and Training Records also lists incident runs and apparatus ("Engine 653"): only people's training counts
+      if (f.idx.recordType !== undefined && !/train/i.test(g("recordType"))) { notTraining++; return; }
+      if (APPARATUS_NAME.test(name)) { notTraining++; return; }
       const day = parseDay(g("date")), hours = parseHours(g("hours"));
       if (!name && !g("emp")) return bad.push({ row: f.h + i + 2, why: "no name" });
       if (!day) return bad.push({ row: f.h + i + 2, why: `date "${g("date")}"` });
-      if (!Number.isFinite(hours) || hours < 0 || hours > 400) return bad.push({ row: f.h + i + 2, why: `hours "${g("hours")}"` });
+      if (!Number.isFinite(hours) || hours < 0) return bad.push({ row: f.h + i + 2, why: `hours "${g("hours")}"` });
+      // More than 400 hours on one line isn't class time: FireWorks lists how long an online assignment was open ("Preventing Sexual
+      // Harassment For All Employees" 3,113 h). Keep it as a completion with 0 hours, so "done" requirements see it and totals don't.
+      const impossible = hours > 400;
       if (/^total|^grand total/i.test(name)) return;
       if (f.idx.counts !== undefined && /^(no|false|0)$/i.test(g("counts"))) return;      // FireWorks: hours that don't count toward the certification
-      out.push({ name: clean(name, 120), emp: clean(g("emp"), 40), day, hours: Math.round(hours * 100) / 100, certification: clean(g("certification"), 160), category: clean(g("category"), 120), fwCategory: clean(g("fwCategory"), 120),
+      if (impossible) impossibleRows.push({ row: f.h + i + 2, topic: clean(g("topic"), 80), hours });
+      out.push({ name: clean(name, 120), emp: clean(g("emp"), 40), day, hours: impossible ? 0 : Math.round(hours * 100) / 100, certification: clean(g("certification"), 160), category: clean(g("category"), 120), fwCategory: clean(g("fwCategory"), 120),
         topic: clean(g("topic"), 300), instructor: clean(g("instructor"), 200), classId: clean(g("classId"), 80) });
     });
-    return { sheet: sh.name, header: f.header, columns: Object.keys(f.idx), rows: out, bad };
+    return { sheet: sh.name, header: f.header, columns: Object.keys(f.idx), rows: out, bad, impossibleRows, notTraining };
   }
   throw err(400, "Couldn't find the columns in that file. It needs a header row with the person (Name, or First/Last name, or Employee ID), Date and Hours; Category and Class/Course are used when they're there. From FireWorks, use PIAL Certification Hours Detailed or Personnel Incident and Training Records.");
 }
@@ -521,7 +535,8 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
         for (const k of ["titles", "divisions"]) if (r[k]) { try { new RegExp(r[k], "i"); } catch { throw err(400, `"${r.label}": the ${k === "titles" ? "job titles" : "divisions"} pattern isn't valid.`); } }
         return { id: clean(r.id, 40) || crypto.randomUUID().slice(0, 8), label: clean(r.label, 80), group: clean(r.group, 30) || "Department", hours,
           period: ["month", "quarter", "year", "2years"].includes(r.period) ? r.period : "year", counts: clean(r.counts, 400), titles: clean(r.titles, 200),
-          divisions: clean(r.divisions, 200), monthlyCap: Number(r.monthlyCap) > 0 ? Number(r.monthlyCap) : 0, holders: clean(r.holders, 160), note: clean(r.note, 300) };
+          divisions: clean(r.divisions, 200), monthlyCap: Number(r.monthlyCap) > 0 ? Number(r.monthlyCap) : 0, holders: clean(r.holders, 160), note: clean(r.note, 300),
+          completion: r.completion === undefined ? undefined : !!r.completion };
       });
     }
     if (b.fwmap && typeof b.fwmap === "object") {
@@ -562,19 +577,43 @@ export async function handleTraining(req, res, parts, user, send, jsonBody, url)
     const keys = p.rows.map(sourceKey);
     const existing = new Set((await pool.query("SELECT source_key FROM training_records WHERE source_key = ANY(string_to_array($1, ','))", [keys.join(",")])).rows.map(r => r.source_key));
     // Not already imported, and not repeated within the file
-    const take = new Set(), seenKeys = new Set();
-    p.rows.forEach((r, i) => { if (!existing.has(keys[i]) && !seenKeys.has(keys[i])) { take.add(i); seenKeys.add(keys[i]); } });
+    // The same class can come in from two FireWorks reports (PIAL Certification Hours Detailed and Personnel Incident and Training
+    // Records) with a different subject: same person, day, title and hours = already there
+    const ds = p.rows.map(r => r.day).sort();
+    const loose = k => k.toLowerCase().replace(/\s+/g, " ").trim();
+    const sameClass = r => `${anyOrder(r.name)}|${r.day}|${loose(r.topic)}|${Number(r.hours).toFixed(2)}`;
+    // Rows already in from the other report: a plain row (no certification, i.e. Personnel records) is skipped when the class is there;
+    // a certification-hours row replaces a plain row for the same class (it carries the PIAL certification and subject). Rows in the same
+    // file are left to the usual duplicate rule: a class listed under two subjects (Company and Facility) counts for both.
+    const there = new Map();
+    if (ds.length) for (const x of (await pool.query(`SELECT id, person_name AS name, to_char(day, 'YYYY-MM-DD') AS day, topic, hours::float AS hours,
+        certification FROM training_records WHERE day BETWEEN $1 AND $2 AND topic <> '' AND source = 'fireworks'`, [ds[0], ds[ds.length - 1]])).rows) {
+      const k = sameClass(x); if (!there.has(k)) there.set(k, []); there.get(k).push(x);
+    }
+    const take = new Set(), seenKeys = new Set(), replace = new Set();
+    p.rows.forEach((r, i) => {
+      if (existing.has(keys[i]) || seenKeys.has(keys[i])) return;
+      const same = r.topic ? there.get(sameClass(r)) || [] : [];
+      if (!r.certification && same.length) return;
+      if (r.certification) for (const x of same) if (!x.certification) replace.add(x.id);
+      take.add(i); seenKeys.add(keys[i]);
+    });
     const fresh = p.rows.filter((r, i) => take.has(i));
     const names = [...new Set(p.rows.map(r => r.name))];
     const unmatched = names.filter(n => !byName.has(normName(n)) && !p.rows.some(r => r.name === n && r.emp && byEmp.has(r.emp.toLowerCase())));
     const days = p.rows.map(r => r.day).sort();
-    const summary = { sheet: p.sheet, columns: p.columns, filledFromContent: filled, rows: p.rows.length, newRows: fresh.length, duplicates: p.rows.length - fresh.length, bad: p.bad.slice(0, 20), badCount: p.bad.length,
+    const summary = { notTraining: p.notTraining, impossible: p.impossibleRows.length, impossibleSample: p.impossibleRows.slice(0, 5), sheet: p.sheet, columns: p.columns, filledFromContent: filled, rows: p.rows.length, newRows: fresh.length, duplicates: p.rows.length - fresh.length, replaces: replace.size, bad: p.bad.slice(0, 20), badCount: p.bad.length,
       people: names.length, unmatched: unmatched.slice(0, 40), unmatchedCount: unmatched.length, from: days[0], to: days[days.length - 1],
       hours: r1(fresh.reduce((s, r) => s + r.hours, 0)), sample: p.rows.slice(0, 8),
       categories: [...new Set(p.rows.map(r => r.fwCategory).filter(Boolean))].slice(0, 30) };
     if (b.preview) return send(res, 200, { preview: summary });
     const importId = crypto.randomUUID();
     await tx(async c => {
+      if (replace.size) {
+        const ids = [...replace];
+        await c.query(`UPDATE training_records SET superseded_by = NULL WHERE superseded_by = ANY(string_to_array($1, ',')::uuid[])`, [ids.join(",")]);
+        await c.query(`DELETE FROM training_records WHERE id = ANY(string_to_array($1, ',')::uuid[])`, [ids.join(",")]);
+      }
       for (let i = 0; i < p.rows.length; i++) {
         if (!take.has(i)) continue;
         const r = p.rows[i];

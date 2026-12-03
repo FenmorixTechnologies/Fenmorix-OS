@@ -261,7 +261,9 @@ function ImportPage({ d, toast, onDone }) {
         <div style={cardStyle}>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>What's in the file</div>
           <div style={{ fontSize: 13, display: "grid", gap: 3 }}>
-            <div><b>{prev.rows}</b> rows for <b>{prev.people}</b> people, {prev.from ? `${pretty(prev.from)} to ${pretty(prev.to)}` : ""}: <b>{prev.newRows}</b> new ({prev.hours} h){prev.duplicates ? `, ${prev.duplicates} already imported or repeated in the file` : ""}.</div>
+            <div><b>{prev.rows}</b> rows for <b>{prev.people}</b> people, {prev.from ? `${pretty(prev.from)} to ${pretty(prev.to)}` : ""}: <b>{prev.newRows}</b> new ({prev.hours} h){prev.duplicates ? `, ${prev.duplicates} already imported (this or another FireWorks report) or repeated in the file` : ""}.</div>
+            {prev.notTraining > 0 && <div style={{ color: INK_SOFT }}>{prev.notTraining} incident runs and apparatus lines left out (only people's training is read).</div>}
+            {prev.impossible > 0 && <div style={{ color: INK_SOFT }}>{prev.impossible} lines list more than 400 hours (FireWorks shows how long an online assignment was open, e.g. {prev.impossibleSample.map(x => `${x.topic || "a class"} ${x.hours} h`).slice(0, 2).join(", ")}). They're kept as completions with 0 hours.</div>}
             {prev.categories?.length > 0 && <div style={{ color: INK_SOFT }}>Categories: {prev.categories.join(", ")}</div>}
             <div style={{ color: INK_SOFT }}>Columns found: {prev.columns.join(", ")}{prev.filledFromContent ? ` · ${prev.filledFromContent} rows matched to the content list` : ""}</div>
             {prev.badCount > 0 && <div style={{ color: AMBER }}>{prev.badCount} rows skipped: {prev.bad.slice(0, 5).map(b => `row ${b.row} (${b.why})`).join(", ")}</div>}
@@ -379,6 +381,10 @@ function SettingsPage({ d, toast, onDone }) {
               <label><span style={label}>Divisions</span><input style={inputStyle} value={r.divisions || ""} onChange={e => set(i, "divisions", e.target.value)} /></label>
               <label><span style={label}>Only people with</span><input style={inputStyle} value={r.holders || ""} onChange={e => set(i, "holders", e.target.value)} /></label>
               <label><span style={label}>Max per month</span><input type="number" style={inputStyle} value={r.monthlyCap || ""} onChange={e => set(i, "monthlyCap", e.target.value)} /></label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, gridColumn: "span 2" }}>
+                <input type="checkbox" aria-label={`Requirement ${i + 1} done once completed`} checked={!!(r.completion ?? ["la-ethics", "la-harassment", "la-cyber"].includes(r.id))}
+                  onChange={e => set(i, "completion", e.target.checked)} />
+                Done once completed (any matching record, whatever hours it shows)</label>
               <label style={{ gridColumn: "1 / -1" }}><span style={label}>Note</span><input style={inputStyle} value={r.note || ""} onChange={e => set(i, "note", e.target.value)} /></label>
               <div><button style={{ ...btn("ghost"), color: BRICK }} onClick={() => setReqs(list => list.filter((_, j) => j !== i))}>Remove</button></div>
             </div>

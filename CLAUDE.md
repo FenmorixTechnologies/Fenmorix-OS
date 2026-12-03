@@ -490,6 +490,13 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   rows (id null) = `rosterPeople(year)` (pial_members in the year, title = rank without its number; rows with no rank and no records skipped =
   FireWorks logins) + unlinked record names, merged by `anyOrder`; byPerson keys `name:<anyOrder>`; recordsFor `names` match by anyOrder;
   GET person?name= gives the roster title and `noAccount`. Company/Shift views (trainingPlus) still list accounts only.
+- State courses (12/2026, migration 068): Louisiana Ethics / Preventing Sexual Harassment / Cybersecurity are only in FireWorks "Personnel Incident
+  and Training Records" (Name, Rank, Date, RecordType, Record = title, Subject, SubSubject -> fw_category, Hours). Import skips RecordType without
+  "train" (incident runs) and apparatus names (`APPARATUS_NAME`), counted `notTraining`; hours > 400 (harassment = 3,113 h, the assignment window)
+  kept as 0-hour completions (`impossible`). Requirement `completion` (default on for la-ethics/la-harassment/la-cyber) = any matching record
+  meets it. Cross-report: same anyOrder(name)|day|title|hours already in from FireWorks -> a plain (no certification) row is skipped, a
+  certification row replaces plain rows (`replaces`); within one file the old rule (Company + Facility listings both count). Migration 068 takes
+  back pre-fix imports of that report (they held 61k incident rows as training). Tests: e2e68.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document
