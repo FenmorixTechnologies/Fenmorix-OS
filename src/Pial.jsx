@@ -119,7 +119,7 @@ function ItemCard({ item, data, onSaved, toast, open, onToggle }) {
             {num("onDuty", "Average on duty (override)", "")}{num("exclude", "Not counted: incident commander", "")}
             {num("offDuty", "Off-duty / on-call per working fire", "")}{num("autoAid", "Automatic-aid firefighters × AAi", "")}{num("pso", "Public safety officers", "")}
             <div>{num("ee", "Engine companies", "")}{num("el", "Ladder companies", "")}{num("es", "Service companies", "")}</div></fieldset>}
-          {item.kind === "t_preplan" && <div>{num("commercial", "Commercial buildings in the district", "")}{num("planned", "Pre-planned", "")}</div>}
+          {item.kind === "t_preplan" && item.method !== "pre-plan report" && <div>{num("commercial", "Commercial buildings in the district", "")}{num("planned", "Pre-planned", "")}</div>}
           {(item.kind === "hydrant_inspect" || item.kind === "hydrant_flow") && <fieldset style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px", marginBottom: 10 }}>
             <legend style={{ fontSize: 12, fontWeight: 700, color: C.soft }}>Program</legend>
             {item.kind === "hydrant_inspect" ? <>{flag("flushing", "Inspections include flushing (+10)")}{flag("pressureTest", "Inspections include a pressure test (+10)")}{flag("dryHydrants", "Dry hydrants / suction points drafted and back-flushed (+20)")}</>

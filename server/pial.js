@@ -245,7 +245,11 @@ async function loadAll(s, y) {
          count(*) FILTER (WHERE NOT counted)::int AS held, COALESCE(sum(total_h) FILTER (WHERE NOT counted), 0)::float AS held_hours
        FROM pial_events WHERE event_date BETWEEN $1 AND $2`, [y.start, y.end]).then(r => r[0]).catch(() => null),
   ]);
-  return { items: new Map(items.map(i => [i.key, i])), members, certs, training, catmap: new Map(catmap.map(c => [c.source, c.category])), tests, apparatus, fires, imsDocs, staffing, events };
+  const preplans = await q("SELECT property, district, dates FROM pial_preplans").catch(() => []);
+  let districtOk = () => true;
+  if (preplans.length) { try { districtOk = await (await import("./fireprev.js")).districtCounter(); } catch { /* Fire Prevention left out of this package: count every building */ } }
+  return { items: new Map(items.map(i => [i.key, i])), members, certs, training, catmap: new Map(catmap.map(c => [c.source, c.category])), tests, apparatus, fires, imsDocs, staffing, events,
+    preplans: preplans.filter(p => districtOk(p.district)).map(p => ({ property: p.property, dates: p.dates ? p.dates.split(",") : [] })), preplansAll: preplans.length };
 }
 
 const int0 = n => Number(n).toLocaleString("en-US");
@@ -637,6 +641,28 @@ export async function compute(opts = {}) {
         break;
       }
       case "t_preplan": {
+        if (data.preplans.length) {
+          // FireWorks' Pre-Plan History: each building's interval from its 3 most recent dates (rounded like pump tests) -> its factor;
+          // 580-H = 12 × the average factor over every building that should be pre-planned (all but 1-4 family dwellings)
+          const bins = new Map();
+          let sum = 0, planned = 0, short = 0;
+          for (const b of data.preplans) {
+            const iv = testInterval(b.dates, y.end);
+            const f = iv.interval ? tablePoints("preplan", iv.interval) : 0;
+            sum += f; if (iv.interval) planned++; if (iv.short) short++;
+            const k = iv.interval ? `${iv.interval} yr` : "none"; bins.set(k, (bins.get(k) || 0) + 1);
+          }
+          if (planned < data.preplans.length * 0.1) {
+            // A report with almost no dates is an export problem (date range, filter), not a score: keep the previous estimate
+            warn.push(`The pre-plan report lists ${int0(data.preplans.length)} building(s) but only ${int0(planned)} with a pre-plan date, so it isn't used. Check the report's date range in FireWorks and import it again.`);
+            data.preplansUnused = true;
+          } else {
+          pct = sum / data.preplans.length; method = "pre-plan report";
+          detail.push(`${int0(data.preplans.length)} building(s) in the counted fire districts${data.preplansAll > data.preplans.length ? ` (${int0(data.preplansAll - data.preplans.length)} in other districts left out)` : ""}; ${int0(planned)} pre-planned. Intervals: ${[...bins].sort().map(([k, n]) => `${k} ${int0(n)}`).join(", ")}.`);
+          if (short) warn.push(`${int0(short)} building(s) have fewer than 3 pre-plan dates on record; PIAL asks for the three most recent.`);
+          break;
+          }
+        }
         const iv = testInterval(kindDates("preplan"), y.end);
         const factor = tablePoints("preplan", iv.interval);
         const total = Number(inputs.commercial), planned = Number(inputs.planned);
@@ -870,11 +896,16 @@ export const IMPORTS = {
     total: ["totalhours", "total hours", "total"] },
     need: [["date"], ["total", "length"]],
     help: "FireWorks' PIAL Additional Staffing works as is: scheduled trainings, meetings and workdays in the district attended by off-duty or volunteer members, with apparatus and gear at hand (2021 Addendum 570A). Their hours ÷ 8,760 are added to the on-duty average. Lines longer than 24 hours are imported but not counted until you check them. Re-importing replaces the events between the first and last date in the file." },
+  preplans: { label: "Pre-incident plans (580-H)", fields: {
+    property: ["property", "property no", "property number", "property id"], description: ["property description", "description", "occupant", "business name"],
+    district: ["fire district", "district"], date: ["date1", "date 1", "date", "pre plan date", "preplan date", "plan date", "last pre plan"] },
+    need: [["property"], ["date"]],
+    help: "FireWorks' PIAL Pre-Plan History works as is (Property #, Fire District, Date1 / Inspector1 … Date3 / Inspector3): every building except 1-4 family dwellings, with its three most recent pre-plan dates. The fire districts counted are the ones set in Fire Prevention. Each building's interval (FSRS 580H, rounded like pump tests) gives its factor 1 / .83 / .67 / .58 / .42; 580-H = 12 × the average factor. Re-importing replaces the list." },
   tests: { label: "Test and review records", fields: {
-    type: ["type", "test type", "kind", "record type"], subject: ["unit", "subject", "apparatus", "hydrant", "site", "sop", "item"],
-    date: ["date", "test date", "review date", "inspection date"], result: ["result", "passed", "pass fail", "status"], notes: ["notes", "comments"] },
-    need: [["type"], ["date"]],
-    help: "Type: pump, hose, aerial, hydrant inspection, hydrant flow, preplan, epss, sop. Subject: the unit (E61), the SOP name, the generator site, or a label for department-wide programs. Duplicates (same type, subject and date) are skipped." },
+    type: ["type", "test type", "kind", "record type", "item"], subject: ["unit", "subject", "apparatus", "hydrant", "site", "sop", "description", "item"],
+    date: ["date", "test date", "review date", "inspection date"], test1: ["test1", "test 1", "test date 1"], result: ["result", "passed", "pass fail", "status"], notes: ["notes", "comments"] },
+    need: [["type"], ["date", "test1"]],
+    help: "Type: pump, hose, aerial, hydrant inspection, hydrant flow, preplan, epss, sop. Subject: the unit (E61), the SOP name, the generator site, or a label for department-wide programs. FireWorks' PIAL Pump / Hose / Ladder Test History (Item, Description, Serial #, Test1–Test3) also works once its test dates are filled in. Duplicates (same type, subject and date) are skipped." },
 };
 function mapHeaders(kind, header) {
   const spec = IMPORTS[kind].fields, idx = {};
@@ -913,9 +944,41 @@ async function importRows(kind, fileName, input) {
   throw err(400, `Missing column(s): ${m.missing.join("; ")}.${firstHeader ? ` Found: ${firstHeader.join(", ")}` : ""}`);
 }
 
+// FireWorks report names (as exported: "Rep_PIAL_1710_Report_Detailed.xlsx") -> where each one goes. A known report dropped on the
+// wrong import is refused with the right place, so a roster import can never be fed the certification-hours report and wipe the roster.
+export const FIREWORKS_REPORTS = [
+  { re: /pial departmental roster by grading year/, name: "PIAL Departmental Roster (By Grading Year)", kind: "roster" },
+  { re: /pial departmental roster active staff only/, name: "PIAL Departmental Roster (Active Staff Only)", kind: null, use: "PIAL Departmental Roster (By Grading Year), which includes people who left during the year, in PIAL › Imports › Membership roster" },
+  { re: /pial training certification progress/, name: "PIAL Training Certification Progress", kind: "certs" },
+  { re: /pial certification hours detailed/, name: "PIAL Certification Hours Detailed", kind: "training" },
+  { re: /(pial|iso) certification hours (with overflows|actual hours done)/, name: "Certification Hours (summary)", kind: null, use: "PIAL Certification Hours Detailed in PIAL › Imports › Training hours (the summaries are per-person totals with no dates or months)" },
+  { re: /pial 1710 report|alarm response/, name: "PIAL 1710 Report / Alarm Response", kind: "fires" },
+  { re: /alarm processing/, name: "Alarm Processing Custom Report", kind: "alarms" },
+  { re: /annual staffing breakdown/, name: "Annual Staffing Breakdown for ISO PIAL", kind: "staffing" },
+  { re: /pial additional staffing/, name: "PIAL Additional Staffing", kind: "events" },
+  { re: /pial pre ?plan history/, name: "PIAL Pre-Plan History", kind: "preplans" },
+  { re: /pial (pump|hose|ladder) test history/, name: "PIAL Pump / Hose / Ladder Test History", kind: "tests" },
+  { re: /annual periodic inspection history/, name: "PIAL Annual Periodic Inspection History", kind: null, use: "Fire Prevention › Import (it feeds 1022 inspections)" },
+  { re: /personnel incident and training records/, name: "Personnel Incident and Training Records", kind: null, use: "Training › Import" },
+  { re: /certification subjects and relevant content/, name: "Certification Subjects and Relevant Content Master List", kind: null, use: "Training › Admin (content list)" },
+  { re: /training category list/, name: "Training Category List", kind: null, use: "Training › Admin (categories)" },
+  // Reports the tracker doesn't read (yet): refused so they can't land in an import that happens to accept their columns
+  { re: /iso nfpa 1710 compliance/, name: "ISO NFPA 1710 Compliance", kind: null, use: "PIAL 1710 Report Detailed in PIAL › Imports › Structure fire incidents (the compliance queries include EMS and other calls)" },
+  { re: /prop usage/, name: "PIAL Prop Usage", kind: null, use: "PIAL Certification Hours Detailed for facility hours (prop usage isn't read yet)" },
+  { re: /pial tall buildings|pial pubed activities|pial training summary worksheet|incident breakdown|master hose list|total feet of hose|department items|apparatus maintenance checks/,
+    name: "this", kind: null },
+];
+export const reportOf = fileName => {
+  const n = String(fileName || "").toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/^rep[_ -]+/, "").replace(/[^a-z0-9]+/g, " ").replace(/\d+$/, "").trim();
+  return FIREWORKS_REPORTS.find(r => r.re.test(n)) || null;
+};
 async function runImport(user, kind, fileName, input, preview, opts = {}) {
   if (!IMPORTS[kind]) throw err(404, "Unknown import.");
-  const { rows: body, idx } = await importRows(kind, fileName, input);
+  const known = reportOf(fileName);
+  if (known && known.kind !== kind)
+    throw err(400, known.name === "this" ? "The PIAL tracker doesn't read this FireWorks report yet."
+      : `This is FireWorks' ${known.name} report. ${known.kind ? `It goes in PIAL › Imports › ${IMPORTS[known.kind].label}.` : `Use ${known.use}.`}`);
+  const { rows: body, idx, header } = await importRows(kind, fileName, input);
   const settingsNow = await getSettings(); opts = { year: settingsNow.year, ...opts };
   const workRx = (() => { try { return new RegExp(settingsNow.workingNatures || "WORKING", "i"); } catch { return /WORKING/i; } })();
   if (!body.length) throw err(400, "That file has no data rows.");
@@ -928,6 +991,10 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
   const byName = new Map(members.map(m => [nameKey(m.name), m.key]));
   const memberKey = (emp, name) => (emp && byEmp.get(emp.toLowerCase())) || (name && byName.get(nameKey(name))) || (emp ? emp : name.toLowerCase());
   let notCounted = 0, dupes = 0, totalsSkipped = 0, footerAvg = null;
+  const hn = (header || []).map(norm);
+  const dateCols = kind === "preplans" ? hn.map((h, i) => (/^(date ?\d*|pre ?plan date|preplan date|plan date|last pre plan)$/.test(h) ? i : -1)).filter(i => i >= 0) : [];
+  const testCols = kind === "tests" ? hn.map((h, i) => (/^test ?\d+$|^test date ?\d+$/.test(h) ? i : -1)).filter(i => i >= 0) : [];
+  const fileKind = kind === "tests" && known ? ({ pump: "pump", hose: "hose", ladder: "aerial" }[(String(fileName).toLowerCase().match(/pump|hose|ladder/) || [])[0]] || null) : null;
   const seenTraining = new Map();
   rows.slice(1).forEach((r, i) => {
     const line = i + 2;
@@ -1022,6 +1089,17 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
           prop_type: /^c\b|comm/i.test(t) ? "C" : /^r\b|res|dwell|house/i.test(t) ? "R" : idx.type !== undefined ? t.slice(0, 2).toUpperCase() : "",
           working, responders: get(r, "responders") ? parseHours(get(r, "responders")) : null, first_engine_s: parseSecs(get(r, "first_engine")), full_s: parseSecs(get(r, "full")),
           incident_type: get(r, "incident_type").replace(/\.0$/, "").slice(0, 20), event_type: ev.slice(0, 80), cad_number: get(r, "cad").replace(/\.0$/, "").slice(0, 40) });
+      } else if (kind === "preplans") {
+        const no = get(r, "property").replace(/\.0+$/, ""); if (!no) { totalsSkipped++; return; }
+        const dates = dateCols.map(k => parseDate(String(r[k] ?? "").trim())).filter(Boolean);
+        out.push({ property: no.slice(0, 40), description: get(r, "description").slice(0, 200), district: get(r, "district").slice(0, 120), dates: [...new Set(dates)].sort() });
+      } else if (kind === "tests" && testCols.length) {
+        // FireWorks' Test History layout: one row per item, Test1..TestN dates across
+        const item = get(r, "type");
+        const k = fileKind || (KIND_RE.find(([re]) => re.test(item)) || [])[1];
+        if (!k || !["pump", "hose", "aerial"].includes(k) || (fileKind === "aerial" && !/ladder|aerial|platform/i.test(item))) { totalsSkipped++; return; }   // SCBA cylinders etc. in the ladder report
+        const subject = (k === "hose" ? "All hose" : (get(r, "subject") && idx.subject !== idx.type ? get(r, "subject") : item.replace(/^(pump|ladder|aerial)\s*/i, ""))).slice(0, 120);
+        for (const c of testCols) { const d = parseDate(String(r[c] ?? "").trim()); if (d) out.push({ kind: k, subject, test_date: d, passed: true, notes: `${item} ${get(r, "description")}`.trim().slice(0, 300) }); }
       } else {
         const kraw = get(r, "type"), k = (KIND_RE.find(([re]) => re.test(kraw)) || [])[1];
         if (!k) throw new Error(`unknown type "${kraw}"`);
@@ -1044,6 +1122,13 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
   }
   if (kind === "training") info = [notCounted ? `${notCounted} line(s) for certifications that aren't PIAL training (Communications, EMS, CRR...) left out` : "",
     dupes ? `${dupes} class(es) credited to two PIAL certifications counted once` : ""].filter(Boolean).join("; ");
+  if (kind === "tests" && testCols.length && !out.length)
+    throw err(400, `This file lists ${body.length} item(s) but no test dates: ${testCols.map(i => header[i]).join(", ")} are empty. Ask FireWorks to include the test dates (date, pass/fail, and for pumps and aerials the apparatus unit).`);
+  if (kind === "preplans" && out.length) {
+    const withDate = out.filter(x => x.dates.length), three = out.filter(x => x.dates.length >= 3);
+    info = `${out.length} building(s); ${withDate.length} with a pre-plan date, ${three.length} with three dates`;
+    if (out.length && withDate.length < out.length * 0.5) info += `. Most buildings have no pre-plan date in this file (FireWorks' Date1–Date3 columns): check the report's date range`;
+  }
   if (kind === "staffing" && out.length) {
     const days = out.map(x => x.day).sort();
     info = `${out.length} day(s), ${days[0]} to ${days[days.length - 1]}${idx.m1 !== undefined ? ` (the file has no year: taken as ${opts.year}, the graded year in Settings)` : ""}; average on duty ${r2(out.reduce((a, x) => a + x.on_duty, 0) / out.length)} (the mean of the days)${footerAvg !== null && Math.abs(footerAvg - out.reduce((a, x) => a + x.on_duty, 0) / out.length) >= 0.05 ? `. The report's footer says ${footerAvg}: check which dates it covers` : ""}`;
@@ -1105,6 +1190,15 @@ async function runImport(user, kind, fileName, input, preview, opts = {}) {
           ON CONFLICT (incident) DO UPDATE SET alarm_date = EXCLUDED.alarm_date, psap_at = EXCLUDED.psap_at, queued_at = EXCLUDED.queued_at, alarm_at = EXCLUDED.alarm_at,
             talk_s = EXCLUDED.talk_s, process_s = EXCLUDED.process_s, total_s = EXCLUDED.total_s, import_id = EXCLUDED.import_id`, p);
       }
+    } else if (kind === "preplans") {
+      const m = new Map(out.map(x => [x.property, x])); const list = [...m.values()]; skipped += out.length - list.length;
+      await c.query("DELETE FROM pial_preplans");
+      for (let i = 0; i < list.length; i += 400) {
+        const chunk = list.slice(i, i + 400), p = [];
+        const v = chunk.map(x => { const b = p.length; p.push(x.property, x.description, x.district, x.dates.join(","), imp); return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5})`; });
+        await c.query(`INSERT INTO pial_preplans (property, description, district, dates, import_id) VALUES ${v.join(",")}`, p);
+      }
+      notes = `${list.length} building(s), ${list.filter(x => x.dates.length).length} with pre-plan dates`;
     } else if (kind === "staffing") {
       const m = new Map(out.map(x => [x.day, x])); const list = [...m.values()]; skipped += out.length - list.length;
       const days = list.map(x => x.day).sort();

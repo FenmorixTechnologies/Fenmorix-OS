@@ -75,6 +75,8 @@ function classify(st, p) {
   return p.inYear ? "done" : "not";
 }
 // For pial.js (item 1022) and the overview
+// For other modules (PIAL 580-H): does a Fire District value count, by this page's settings?
+export async function districtCounter() { const st = await settings(); return d => counts(st, d); }
 export async function coverage(from, to) {
   const st = await settings();
   const rows = await propertyRows(from, to);
@@ -216,6 +218,8 @@ async function importReport(b, user) {
   const data = Buffer.from(String(b.data || ""), "base64");
   if (!data.length) throw err(400, "Choose the FireWorks report file.");
   if (data.length > 25 * 1024 * 1024) throw err(413, "That file is over 25 MB.");
+  // The Pre-Plan History has the same columns as the inspection report: refuse it so pre-plans never count as inspections
+  if (/pre[\s_-]*plan/i.test(fileName)) throw err(400, "This is FireWorks' PIAL Pre-Plan History. It goes in PIAL › Imports › Pre-incident plans (580-H), not here: pre-plans aren't fire prevention inspections.");
   const sheets = readSheets(fileName, data, 100000);
   let parsed = null, lastErr = null;
   for (const sh of sheets) { try { parsed = parseInspectionReport(sh.rows); break; } catch (e) { lastErr = e; } }

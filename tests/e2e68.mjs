@@ -85,5 +85,40 @@ await api("/api/pial/items/t580a", { inputs: { facilities: { fireBuilding: true,
 const fb = await item("t580a");
 check("580A never goes over 35", /= 35 of 35/.test(fb.detail.join(" ")), fb.detail.join(" | "));
 
+// FireWorks report names: a known report dropped on the wrong import is refused with where it goes
+const xlsxName = n => `Rep_${n}.xlsx`;
+r = await api("/api/pial/import/roster", { fileName: xlsxName("PIAL_Certification_Hours_With_Overflows"), text: csv([["Name", "Rank"], ["Pike Jordan", "Captain"]]), preview: true });
+check("the certification-hours summary can't be dropped on the roster import", r.s === 400 && /Certification Hours Detailed/.test(r.j.error), JSON.stringify(r.j));
+r = await api("/api/pial/import/training", { fileName: xlsxName("PIAL_Departmental_Roster_By_Grading_Year"), text: csv(roster), preview: true });
+check("the roster report dropped on training hours says it goes in Membership roster", r.s === 400 && /Membership roster/.test(r.j.error), JSON.stringify(r.j));
+r = await api("/api/pial/import/roster", { fileName: xlsxName("PIAL_Departmental_Roster_By_Grading_Year"), text: csv(roster), preview: true });
+check("the right report on the right import goes through", r.s === 200 && r.j.rows === 2, JSON.stringify(r.j));
+
+// Test history with its Test1-3 columns empty (as FireWorks exports them today): a clear message
+const hist = [["Item", "Description", "Serial #", "Test1", "Test2", "Test3"], ["PUMP H3724", "040P", "97024", "", "", ""], ["PUMP H3721", "048P", "048P", "", "", ""]];
+r = await api("/api/pial/import/tests", { fileName: xlsxName("PIAL_Pump_Test_History"), text: csv(hist), preview: true });
+check("pump test history with no dates: says the test dates are missing", r.s === 400 && /no test dates/.test(r.j.error), JSON.stringify(r.j));
+const hist2 = [["Item", "Description", "Serial #", "Test1", "Test2", "Test3"], ["LADDER H3721", "048LA-77", "x", `${year - 2}-05-01`, `${year - 1}-05-01`, `${year}-05-01`], ["SCBA Cylinder", "CY001", "y", `${year}-01-01`, "", ""]];
+r = await api("/api/pial/import/tests", { fileName: xlsxName("PIAL_Ladder_Test_History"), text: csv(hist2), preview: true });
+check("ladder test history with dates: 3 aerial tests, SCBA cylinders left out", r.s === 200 && r.j.rows === 3 && r.j.sample.every(x => x.kind === "aerial"), JSON.stringify(r.j).slice(0, 300));
+
+// Pre-plan history -> 580-H per building; refused by Fire Prevention
+const pp = [["Property #", "Address", "Property Description", "Fire District", "Date1", "Inspector1", "Date2", "Inspector2", "Date3", "Inspector3"],
+  ["1", "1 Main St", "Store", "St. George Fire", `${year}-03-01`, "A", `${year - 1}-03-01`, "A", `${year - 2}-03-01`, "A"],     // yearly: 1
+  ["2", "2 Main St", "Office", "St. George Fire", `${year}-04-01`, "A", `${year - 2}-04-01`, "A", `${year - 4}-04-01`, "A"],     // every 2 years: .83
+  ["3", "3 Main St", "Bank", "St. George Fire", "", "", "", "", "", ""],                                                         // never: 0
+  ["4", "9 Far Rd", "Shop", "Other Town FD", `${year}-01-01`, "A", "", "", "", ""]];                                            // other district: left out
+r = await api("/api/pial/import/preplans", { fileName: xlsxName("PIAL_Pre_Plan_History"), text: csv(pp) });
+check("pre-plan history imports", r.s === 200 && r.j.rows === 4, JSON.stringify(r.j));
+const h = await item("t580h");
+check("580-H = average factor per building in the counted districts: (1 + .83 + 0) / 3", Math.abs(h.pct - (1 + 0.83) / 3) < 0.005 && h.method === "pre-plan report" && /other districts left out/.test(h.detail.join(" ")), `${h.pct} ${h.detail.join(" | ")}`);
+r = await api("/api/fireprev/import", { fileName: xlsxName("PIAL_Pre_Plan_History"), data: Buffer.from(csv(pp)).toString("base64"), preview: true });
+check("Fire Prevention refuses the pre-plan report", r.s === 400 && /Pre-incident plans/.test(r.j.error), JSON.stringify(r.j));
+// FireWorks' export today: thousands of buildings, one date -> not used, previous estimate kept, warning
+const sparse = [pp[0], ...Array.from({ length: 30 }, (_, i) => [String(100 + i), "x", "y", "St. George Fire", i === 0 ? `${year}-02-02` : "", "", "", "", "", ""])];
+await api("/api/pial/import/preplans", { fileName: xlsxName("PIAL_Pre_Plan_History"), text: csv(sparse) });
+const h2 = await item("t580h");
+check("a pre-plan report with dates for almost no buildings isn't used (says so)", h2.method !== "pre-plan report" && h2.warn.some(w => /only 1 with a pre-plan date/.test(w)), `${h2.method} ${h2.warn.join(" | ")}`);
+
 console.log(results.join("\n")); console.log(`${results.filter(x => x.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);

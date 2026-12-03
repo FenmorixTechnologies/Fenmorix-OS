@@ -475,6 +475,13 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   counts = in-service apparatus by type unless inputs ee/el/es. 580A FA adds Addendum Table 1 (library full 2 / partial 1, DVD-TV, projector,
   hydrant and pump cutaways 0.5 each, max 4, FA ≤ 35). Old SGFD estimate workbooks (Chief Westbrook, 2013–2022) were checked against this and
   stay out of git. Tests: e2e68.
+- FireWorks report routing (12/2026, migration 066, for FireWorks' API feed; spec = Claude Doc "FireWorks Reports for the SGFD Nexus PIAL Feed"):
+  pial.js `FIREWORKS_REPORTS` / `reportOf(fileName)` (export name "Rep_<Name>.xlsx" normalized) -> runImport refuses a known report on the
+  wrong import with where it goes (kind null = elsewhere or not read). Import `preplans` (PIAL Pre-Plan History: Property #, Fire District,
+  Date1..N -> pial_preplans, replaced each time); 580-H = mean per-building tablePoints("preplan", testInterval(dates)) over buildings whose
+  district fireprev.js `districtCounter()` counts; < 10% dated -> not used (warn, falls back). fireprev import refuses file names with
+  "pre plan". `tests` import also takes the Test History layout (Item, Description, Serial #, Test1..N; kind from the file name, SCBA skipped;
+  all dates empty -> 400 asking FireWorks for dates). FireWorks' 12/2026 exports: test histories and pre-plan dates empty.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document
