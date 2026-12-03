@@ -171,5 +171,12 @@ const pc2 = (await api(`/api/training/person?name=${encodeURIComponent("Lane Cas
 const sr = pc2.records.filter(x => /Search and Rescue/.test(x.topic));
 check("Cert Hours Detailed after Personnel records: the class is replaced, not doubled, and keeps the PIAL certification",
   r.j.imported?.replaces === 1 && sr.length === 1 && /PIAL/.test(sr[0].certification) && pc2.totalHours === 8, JSON.stringify({ imp: r.j.imported?.replaces, sr, t: pc2.totalHours }).slice(0, 400));
+// PIAL tracker reading the Training section: records matched to the PIAL roster by name (no accounts needed)
+await api("/api/pial/settings", { trainingSource: "nexus" });
+const pn = (await api("/api/pial")).j;
+const src = pn.sources.find(x => x.key === "training");
+check("PIAL training from the Training section counts people with no account (matched to the FireWorks roster by name)",
+  src.on && /training records/.test(src.status) && pn.training > 0, `${src.status} ${pn.training}`);
+await api("/api/pial/settings", { trainingSource: "pial" });
 console.log(results.join("\n")); console.log(`${results.filter(x => x.startsWith("PASS")).length}/${results.length} passed`);
 await browser.close(); process.exit(0);

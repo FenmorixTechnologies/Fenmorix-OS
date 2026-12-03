@@ -434,11 +434,21 @@ export async function compute(opts = {}) {
   const s = { ...s0, year: Number.isInteger(opts.year) ? opts.year : s0.year, trainingSource: opts.trainingSource || s0.trainingSource };
   const y = yearInfo(s, opts.today);
   const data = await loadAll(s, y);
-  if (s.trainingSource === "nexus") {
-    const { pialTrainingData } = await import("./trainingPlus.js");
-    const nx = await pialTrainingData(y.year);
-    data.members = nx.members; data.training = nx.training; data.certs = nx.certs;
-    for (const [k, v] of nx.catmap) data.catmap.set(k, v);
+  // Training records: the Training section's (FireWorks imports there + verified drills) when chosen, or when this tracker has no
+  // training imports of its own for the graded year but the Training section has records (most departments import there only)
+  let useNexus = s.trainingSource === "nexus";
+  if (!useNexus && !data.training.length)
+    useNexus = !!(await pool.query("SELECT 1 FROM training_records WHERE day BETWEEN $1 AND $2 AND hours > 0 LIMIT 1", [y.start, y.end]).catch(() => ({ rows: [] }))).rows.length;
+  if (useNexus) {
+    const tp = await import("./trainingPlus.js").catch(() => null);
+    if (tp?.pialTrainingData) {
+      const inYear = data.members.filter(m => (!m.end_date || m.end_date >= y.start) && (!m.hire_date || m.hire_date <= y.end));
+      const nx = await tp.pialTrainingData(y.year, inYear.length ? data.members : null);
+      if (nx.members) { data.members = nx.members; data.certs = nx.certs; }
+      data.training = nx.training;
+      for (const [k, v] of nx.catmap) data.catmap.set(k, v);
+      s.trainingUsed = { from: "nexus", auto: s.trainingSource !== "nexus", matchedTo: nx.matchedTo, unmatched: nx.unmatched || 0, records: nx.training.length };
+    }
   }
   const project = s.scoreMode === "projected" && y.inProgress;
   const tm = trainingModel(data, s, y, project);
@@ -796,8 +806,11 @@ export async function compute(opts = {}) {
         on: fireStats.alarms > 0, status: fireStats.alarms ? `${fireStats.alarms} structure fires, ${fireStats.working} working` : "not imported for this graded year" },
       { key: "fireprev", label: "Fire Prevention inspections", feeds: "1022 fire prevention staffing",
         on: !!fpCov?.total, status: fpCov?.total ? `${fpCov.inspected} of ${fpCov.total} properties inspected (${Math.round(fpCov.pct * 1000) / 10}%)` : "no inspection report imported" },
-      { key: "training", label: s.trainingSource === "nexus" ? "Training section (FireWorks imports + verified drills)" : "Training imports on this tracker", feeds: "581 training items and the 12-hour training minimum",
-        on: tm.members > 0, status: `${tm.members} members on the graded-year roster${s.trainingSource === "nexus" ? "" : " (switch to the Training section in Settings to use " + brand().productName + " training)"}` },
+      { key: "training", label: s.trainingUsed ? "Training section (FireWorks imports + verified drills)" : "Training imports on this tracker", feeds: "581 training items and the 12-hour training minimum",
+        on: tm.members > 0 && !!(s.trainingUsed?.records || data.training.length),
+        status: `${tm.members} members on the graded-year roster` + (s.trainingUsed
+          ? `, ${s.trainingUsed.records} training records${s.trainingUsed.unmatched ? ` (${s.trainingUsed.unmatched} for names not on the PIAL roster)` : ""}${s.trainingUsed.auto ? "; used because this tracker has no training imports of its own" : ""}`
+          : data.training.length ? `, ${data.training.length} training records` : ", no training records for the graded year (import FireWorks training in Training › Import)") },
     ],
     settings: s, year: y, project, cad, cadFire, alarmReport: alarmRpt, fireStats, apparatus, tm, tmNow,
     items: results,

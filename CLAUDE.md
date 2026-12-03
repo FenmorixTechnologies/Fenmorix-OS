@@ -497,6 +497,10 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   meets it. Cross-report: same anyOrder(name)|day|title|hours already in from FireWorks -> a plain (no certification) row is skipped, a
   certification row replaces plain rows (`replaces`); within one file the old rule (Company + Facility listings both count). Migration 068 takes
   back pre-fix imports of that report (they held 61k incident rows as training). Tests: e2e68.
+- PIAL training source (12/2026): compute() uses the Training section's records when trainingSource is "nexus" OR this tracker has no
+  pial_training rows for the graded year but training_records has some (`s.trainingUsed` {auto, matchedTo, unmatched, records}).
+  pialTrainingData(year, pialMembers): with PIAL roster members in the year, records match them by anyOrder(name) (members/certs stay
+  PIAL's); otherwise the accounts-based training_roster. Hours-0 records skipped. e2e42 fails at /fires cadFire null before this change too.
 
 ## Procurement / Reimbursements / Help Desk refresh (no migration)
 - `server/documents.js`: POST `/api/documents/autofill` {filename, data base64, divisions, categories} -> {fields}: PDF = document

@@ -545,8 +545,9 @@ function Settings({ data, toast, reload }) {
       <label style={{ ...label, display: "inline-block" }}>While the year is in progress<select aria-label="Score mode" style={{ ...inputStyle, margin: 0 }} value={f.scoreMode} onChange={e => set("scoreMode", e.target.value)}>
         <option value="projected">Project training hours to the full year at the current pace</option><option value="actual">Count hours so far against full-year targets</option></select></label>
       <label style={{ ...label, display: "block", marginTop: 8 }}>Training items (580) use<select aria-label="Training data source" style={{ ...inputStyle, margin: 0, maxWidth: 560 }} value={f.trainingSource} onChange={e => set("trainingSource", e.target.value)}>
-        <option value="pial">This tracker's roster and training imports (FireWorks imports on this page)</option>
-        <option value="nexus">The Training section: FireWorks imports + verified drills, and its grading-year roster</option></select></label>
+        <option value="pial">This tracker's training imports; the Training section's records when there are none for the graded year</option>
+        <option value="nexus">Always the Training section: FireWorks imports + verified drills</option></select></label>
+      <div style={{ fontSize: 12.5, color: "#5b6472", marginTop: 4 }}>Either way the people are this tracker's membership roster (PIAL Departmental Roster) when it's imported, matched by name, so nobody needs an account.</div>
     </section>
     <section style={cardStyle} aria-label="Last grading">
       <H sub="From the most recent PIAL grading report. Shown next to the estimates.">Last PIAL grading</H>

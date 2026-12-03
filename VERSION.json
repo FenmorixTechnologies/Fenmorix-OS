@@ -1,6 +1,7 @@
 {
-  "version": "2026.12.03.6",
+  "version": "2026.12.03.7",
   "notes": [
+    "PIAL tracker: training now comes from the Training section (Training › Import from FireWorks) when the tracker has no training imports of its own, so 580 training shows without importing twice. People are matched to the PIAL membership roster by name, so nobody needs an account yet. Scorecard › Where the numbers come from says how many records were used and how many names aren't on the PIAL roster.",
     "Training: the state Ethics, Sexual harassment prevention and Cybersecurity courses now come in from FireWorks' Personnel Incident and Training Records (Training › Import from FireWorks) and show as done once taken. FireWorks lists the harassment assignment as 3,113 hours; those lines are kept as completions with 0 hours.",
     "Training › Import: Personnel Incident and Training Records now reads only people's training (incident runs and apparatus lines are left out) and takes the class title from its Record column. An earlier import of that report also brought in incident runs as training hours; it is taken back by this update, so import the report again.",
     "Training › Import: a class that's in both Personnel records and PIAL Certification Hours Detailed is counted once (the certification-hours line is kept).",

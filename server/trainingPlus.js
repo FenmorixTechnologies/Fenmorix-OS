@@ -30,7 +30,7 @@
 // company (home station + shift from the directory card / work pattern), a battalion chief (roles.bc) their whole shift.
 import crypto from "node:crypto";
 import { pool, tx } from "./db.js";
-import { access, settings, summarize, recordsFor, byPerson, isoKinds, normName, ISO_KINDS, audit } from "./training.js";
+import { access, settings, summarize, recordsFor, byPerson, isoKinds, normName, anyOrder, ISO_KINDS, audit } from "./training.js";
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const isUuid = v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -244,8 +244,24 @@ const DELIVERY_GUESS = r => {
   if (/outside|conference|seminar|college|university|lsu|fire school|academy (?:at|by)|lfa/.test(t)) return "outside";
   return "inhouse";
 };
-export async function pialTrainingData(year) {
+// pialMembers = the PIAL tracker's FireWorks roster (PIAL Departmental Roster). When it has people, records are matched to it by name
+// (either order), so training counts before anyone has an account; otherwise the Training roster (accounts) is the member list.
+export async function pialTrainingData(year, pialMembers = null) {
   const st = await settings();
+  if (pialMembers?.length) {
+    const byKey = new Map();
+    for (const m of pialMembers) { const k = anyOrder(m.name); byKey.set(k, byKey.has(k) ? null : m.key); }
+    const recs = (await pool.query(`SELECT person_name, day::text AS d, hours::float AS h, certification, category, fw_category, topic, delivery
+        FROM training_records WHERE day BETWEEN $1 AND $2 AND superseded_by IS NULL AND hours > 0`, [`${year}-01-01`, `${year}-12-31`])).rows;
+    const training = [];
+    let unmatched = 0;
+    for (const r of recs) {
+      const key = byKey.get(anyOrder(r.person_name));
+      if (!key) { unmatched++; continue; }
+      training.push(pialRow(r, key, st));
+    }
+    return { members: null, training, certs: null, catmap: NEXUS_CATMAP, roster: pialMembers.length, unmatched, matchedTo: "pial" };
+  }
   await syncRoster(year);
   const roster = (await rosterRows(year)).filter(r => r.suppression);
   const members = roster.map(r => ({ key: `r:${r.id}`, employee_id: r.emp_no, name: r.name, rank: r.title, position: r.title, rank_date: null,
@@ -259,18 +275,21 @@ export async function pialTrainingData(year) {
   for (const r of recs) {
     const key = (r.user_id && byUser.get(r.user_id)) || byName.get(normName(r.person_name));
     if (!key) continue;
-    const kinds = isoKinds(r, st.catmap, st.fwmap);
-    const recruit = /recruit|academy/i.test(`${r.certification} ${r.category} ${r.topic}`);
-    const cat = recruit ? "recruit" : ["officer", "driver", "hazmat", "ims", "company", "facility", "other"].find(k => kinds.has(k)) || "other";
-    training.push({ member_key: key, member_name: r.person_name, d: r.d, h: r.h, src: `nexus:${cat === "facility" ? "company" : cat}`, at_facility: kinds.has("facility"), delivery: DELIVERY_GUESS(r) });
+    training.push(pialRow(r, key, st));
   }
   // Certifications from the PIAL tracker's certification import, matched to the roster by name
   const pm = (await pool.query("SELECT key, name FROM pial_members")).rows;
   const pmName = new Map(pm.map(m => [m.key, normName(m.name)]));
   const certs = (await pool.query("SELECT member_key, title, cert_date::text, ifsac FROM pial_certs")).rows
     .map(c => ({ ...c, member_key: byName.get(pmName.get(c.member_key)) })).filter(c => c.member_key);
-  const catmap = new Map(["company", "officer", "driver", "hazmat", "ims", "recruit", "other"].map(k => [`nexus:${k}`, k]));
-  return { members, training, certs, catmap, roster: roster.length };
+  return { members, training, certs, catmap: NEXUS_CATMAP, roster: roster.length, matchedTo: "accounts" };
+}
+const NEXUS_CATMAP = new Map(["company", "officer", "driver", "hazmat", "ims", "recruit", "other"].map(k => [`nexus:${k}`, k]));
+function pialRow(r, key, st) {
+  const kinds = isoKinds(r, st.catmap, st.fwmap);
+  const recruit = /recruit|academy/i.test(`${r.certification} ${r.category} ${r.topic}`);
+  const cat = recruit ? "recruit" : ["officer", "driver", "hazmat", "ims", "company", "facility", "other"].find(k => kinds.has(k)) || "other";
+  return { member_key: key, member_name: r.person_name, d: r.d, h: r.h, src: `nexus:${cat === "facility" ? "company" : cat}`, at_facility: kinds.has("facility"), delivery: DELIVERY_GUESS(r) };
 }
 
 // ---- Company / shift summaries ---------------------------------------------------------------------

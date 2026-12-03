@@ -222,7 +222,7 @@ export function byPerson(records) {
 // Link imported rows to accounts by employee number, then by unique name
 // "Abshire Zachary" (FireWorks' PIAL reports, last name first without a comma) and "Zachary Abshire" are the same person when the
 // words match and no one else has the same words
-function anyOrder(s) { return normName(s).split(" ").filter(Boolean).sort().join(" "); }
+export function anyOrder(s) { return normName(s).split(" ").filter(Boolean).sort().join(" "); }
 function anyOrderMap(ppl) { const m = new Map(); for (const p of ppl) { const k = anyOrder(p.name); m.set(k, m.has(k) ? null : p); } return m; }
 async function linkRecords(c = pool) {
   const ppl = await people();
