@@ -12,7 +12,7 @@ import {
   wrapStyle, cardStyle, inputStyle, btn, sectionTitle, StyleBlock, MainMenuButton,
   loadShared, saveStrict, uid, ROLE_LABEL, INK, INK_SOFT, LINE, PAPER, BRICK, SAGE,
 } from "./App.jsx";
-import AccountsPanel, { SignDivisionsPicker, call as authCall } from "./AccountsPanel.jsx";
+import AccountsPanel, { SignDivisionsPicker, ImportPeople, call as authCall } from "./AccountsPanel.jsx";
 import { useListView, ListControls, Pager } from "./ListControls.jsx";
 import { formsApi } from "./Forms.jsx";
 import { PN } from "./brand.js";
@@ -265,6 +265,7 @@ export default function UserManagementModule({ onBack }) {
     try { await authCall("job-role", { id: u.id, role }); setRoster(rs => rs.map(x => x.id === u.id ? { ...x, jobTitle: role || "" } : x)); showToast(`${u.name}: ${role || "no role"}`); return true; }
     catch (e) { showToast(e.message); return false; }
   }
+  const [importKey, setImportKey] = useState(0);
   const editUser = (u, changes) => save(roster.map(x => x.id === u.id ? { ...x, ...changes } : x), `${u.name} updated`);
   async function removeUser(u) {
     if (!window.confirm(`Remove ${u.name} from the roster?\n\nThey're signed out and can't sign in. Their history stays.`)) return;
@@ -320,7 +321,7 @@ export default function UserManagementModule({ onBack }) {
         <div style={sectionTitle}>{TITLES[activePage][0]}</div>
         <div style={{ fontSize: 13, color: INK_SOFT, marginTop: 2, marginBottom: 16 }}>{TITLES[activePage][1]}</div>
 
-        {activePage === "accounts" && <AccountsPanel divisions={divisions} roleLabels={accessRoles()} canMakeMaster={isMaster} />}
+        {activePage === "accounts" && <><ImportPeople onDone={() => setImportKey(k => k + 1)} /><AccountsPanel key={"a" + importKey} divisions={divisions} roleLabels={accessRoles()} canMakeMaster={isMaster} /></>}
         {activePage === "perm-person" && <PermissionsPanel view="person" toast={showToast} />}
         {activePage === "perm-section" && <PermissionsPanel view="section" toast={showToast} />}
         {activePage === "groups" && <PermissionsPanel view="groups" toast={showToast} />}

@@ -430,6 +430,18 @@ export async function handleAuth(req, res, action, body, user, send, pending = n
       return send(res, 200, { ok: true });
     }
 
+    // Bulk add people from a spreadsheet (First/Last/Email/Shift); preview first. See userimport.js.
+    case "import-users": {
+      await requireAccounts(user);
+      try {
+        return send(res, 200, await (await import("./userimport.js")).importPeople(user, body, audit));
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        if (e.status) throw new HttpError(e.status, e.message);
+        throw e;
+      }
+    }
+
     // Give someone one of the organization's job roles (job title + the permission profile the role carries)
     case "job-role": {
       await requireAccounts(user);

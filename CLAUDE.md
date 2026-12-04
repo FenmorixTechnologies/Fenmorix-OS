@@ -756,6 +756,12 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   "Emergency Recall" for everyone. Access section `recall`. Audit module "Emergency recall". Tests: e2e38.mjs (27).
 
 ## Account requests (no migration)
+- Bulk people import (12/2026, no migration): `server/userimport.js` importPeople via auth action `import-users` {fileName, data, preview,
+  sendLinks} (accounts admins). Header aliases `HEAD`; shift -> `patternOf()` (A-C fire:X -> Suppression, Comms A-D comms:X -> Communications,
+  Admin/Days/Weekday weekdays -> Administration; Division column overrides). New = users row approved, no password (signup claims it by email:
+  claimed_existing -> approval list). Existing by email, else same anyOrder name with no email: fills email if blank, updates shift/division/
+  emp/title/station/phone; never changes an existing email. sendLinks = password_resets token for INVITE_DAYS (7) emailed. UI AccountsPanel.jsx
+  `ImportPeople` on Accounts & sign-in. Tests: e2e69.
 - Request-an-account form has First name + Last name (both required); auth.js signup builds full_name from them (an older client's single
   `name` still works only with two or more words). Your Day "Needs your attention": "N new account requests are waiting for you" for
   accounts admins/masters (useYourDay reads `/api/auth/me` pendingCount; notifyCounts `accounts` dings), opening User Management.

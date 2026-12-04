@@ -248,3 +248,98 @@ export default function AccountsPanel({ divisions, roleLabels, canMakeMaster = t
     </div>
   );
 }
+
+// Bulk add the department's people from a spreadsheet: First name, Last name, Email, Shift (A/B/C, Comms A–D or Admin) and optional
+// Division, Employee #, Job title, Station, Phone. Accounts are made with no password; people claim theirs by requesting an account
+// with the same email, or by the emailed link.
+export function ImportPeople({ onDone }) {
+  const [file, setFile] = useState(null);
+  const [prev, setPrev] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+  const [sendLinks, setSendLinks] = useState(false);
+  const [open, setOpen] = useState(false);
+  async function pick(f) {
+    setErr(""); setPrev(null); setDone(null);
+    if (!f) return;
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = no; r.readAsDataURL(f); });
+    setFile({ name: f.name, data });
+    setBusy(true);
+    try { setPrev((await call("import-users", { fileName: f.name, data, preview: true })).preview); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  async function apply() {
+    setBusy(true); setErr("");
+    try { const r = await call("import-users", { fileName: file.name, data: file.data, sendLinks }); setDone(r.imported); setPrev(null); setFile(null); onDone && onDone(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  const STATUS = { new: ["Add", SAGE], update: ["Update", AMBER], same: ["No change", INK_SOFT] };
+  return (
+    <div style={card} aria-label="Import people">
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, flex: 1 }}>Import people from a spreadsheet</div>
+        <button style={btn("ghost")} onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? "Close" : "Import people"}</button>
+      </div>
+      <div style={{ fontSize: 12.5, color: INK_SOFT, marginTop: 4 }}>
+        Add everyone in the department at once, so their training, leave and other records are in place before they sign in.
+      </div>
+      {open && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 13, color: INK, lineHeight: 1.5, marginBottom: 10 }}>
+            Excel (.xlsx) or CSV, one row per person, with columns <b>First name</b>, <b>Last name</b>, <b>Email</b> and <b>Shift</b>{" "}
+            (<code>A</code>, <code>B</code>, <code>C</code>, <code>Comms A</code>–<code>Comms D</code>, or <code>Admin</code> for weekday staff).
+            Optional: Division, Employee #, Job title, Station, Phone. Shift A–C go to Suppression, Comms to Communications and Admin to
+            Administration unless a Division column says otherwise. Nothing is removed. People already here (same email, or the same
+            name with no email) are updated, and a sign-in email that's already in use is never changed.
+            <br />Each new person gets an account with no password. When they request an account with the same email, it goes to your
+            approval list with their records already attached.
+          </div>
+          <input type="file" aria-label="People spreadsheet" accept=".xlsx,.xlsm,.csv" onChange={e => pick(e.target.files[0])} disabled={busy} />
+          {busy && <div style={{ fontSize: 13, marginTop: 8 }}>Reading…</div>}
+          {err && <div role="alert" style={{ color: BRICK, fontSize: 13, marginTop: 8 }}>{err}</div>}
+          {done && (
+            <div role="status" style={{ background: "#E3F2E8", border: `1px solid ${SAGE}`, color: SAGE, borderRadius: 6, padding: "8px 12px", fontSize: 13, marginTop: 10 }}>
+              {done.added} added, {done.update} updated, {done.same} unchanged{done.badCount ? `, ${done.badCount} rows skipped` : ""}.
+              {done.invited ? ` ${done.invited} invitation emails sent.` : ""}
+              {done.inviteError && <div style={{ color: AMBER, marginTop: 4 }}>{done.inviteError}</div>}
+            </div>
+          )}
+          {prev && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: 13 }}><b>{prev.new}</b> to add, <b>{prev.update}</b> to update, <b>{prev.same}</b> already the same
+                {prev.badCount ? <>, <b style={{ color: BRICK }}>{prev.badCount}</b> rows skipped</> : null}.</div>
+              {prev.badCount > 0 && (
+                <ul style={{ fontSize: 12.5, color: BRICK, margin: "6px 0", paddingLeft: 18 }}>
+                  {prev.bad.slice(0, 12).map(b => <li key={b.row}>Row {b.row}{b.name ? ` (${b.name})` : ""}: {b.why}</li>)}
+                </ul>
+              )}
+              <div style={{ maxHeight: 320, overflow: "auto", border: `1px solid ${LINE}`, borderRadius: 6, marginTop: 8 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                  <thead><tr style={{ background: PAPER, textAlign: "left" }}>{["", "Name", "Email", "Shift", "Division", "Notes"].map(x => <th key={x} style={{ padding: "6px 8px" }}>{x}</th>)}</tr></thead>
+                  <tbody>{prev.people.map(p => (
+                    <tr key={p.row} style={{ borderTop: `1px solid ${LINE}` }}>
+                      <td style={{ padding: "5px 8px", color: STATUS[p.status][1], fontWeight: 700 }}>{STATUS[p.status][0]}</td>
+                      <td style={{ padding: "5px 8px" }}>{p.name}</td>
+                      <td style={{ padding: "5px 8px" }}>{p.email}</td>
+                      <td style={{ padding: "5px 8px" }}>{p.pattern === "weekdays" ? "Admin (weekdays)" : p.pattern.replace("fire:", "").replace("comms:", "Comms ") || "—"}</td>
+                      <td style={{ padding: "5px 8px" }}>{p.division || "—"}</td>
+                      <td style={{ padding: "5px 8px", color: INK_SOFT }}>{p.changes.length ? `Changes: ${p.changes.join(", ")}` : ""}{p.hasPassword ? " (already signs in)" : ""}{p.note ? <span style={{ color: AMBER }}> {p.note}</span> : null}</td>
+                    </tr>))}</tbody>
+                </table>
+              </div>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 10 }}>
+                <input type="checkbox" checked={sendLinks} onChange={e => setSendLinks(e.target.checked)} />
+                Email each new person a link to set their password (needs email set up on the server)
+              </label>
+              <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                <button style={btn("primary")} disabled={busy || !(prev.new + prev.update)} onClick={apply}>Import {prev.new + prev.update} people</button>
+                <button style={btn("ghost")} onClick={() => { setPrev(null); setFile(null); }}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
