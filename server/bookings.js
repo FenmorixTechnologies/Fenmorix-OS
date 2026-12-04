@@ -36,10 +36,19 @@ export const DEFAULT_ROOMS = ["Classroom A Admin", "Classroom B Admin", "CTC Adm
   "Training Center Classroom", "Admin Board Room", "Admin Conference Room 1", "Admin Conference Room 2", "Admin Kitchen 2nd Floor", "Outdoor Classroom",
   "Pavilion", "Burn Building", "Drill Field", "Sea Cans", "Maintenance Building", "Pump Pit", "Facility Grounds"];
 
-export async function rooms(c = pool) {
-  const r = (await c.query("SELECT value FROM settings WHERE key = 'booking_rooms'")).rows[0];
-  return Array.isArray(r?.value) && r.value.length ? r.value : DEFAULT_ROOMS;
+// Rooms and drill fields are kept in sections by organization (SGFD's, CFD's ...), since departments share each other's classrooms and
+// drill fields for joint training. Saved in settings 'booking_rooms' as {groups: [{name, rooms: [names]}]}; an older plain list of names
+// = one section named after this install. Room names are unique across all sections (bookings store the name).
+export async function roomGroups(c = pool) {
+  const v = (await c.query("SELECT value FROM settings WHERE key = 'booking_rooms'")).rows[0]?.value;
+  if (v && Array.isArray(v.groups) && v.groups.some(g => g.rooms?.length)) return v.groups.filter(g => g.rooms?.length || g.name);
+  const { brand } = await import("./brand.js");
+  return [{ name: brand().short || "Rooms", rooms: Array.isArray(v) && v.length ? v : DEFAULT_ROOMS }];
 }
+export async function rooms(c = pool) {
+  return (await roomGroups(c)).flatMap(g => g.rooms || []);
+}
+const groupOfRoom = groups => { const m = new Map(); for (const g of groups) for (const r of g.rooms || []) m.set(r, g.name); return m; };
 function daysBetween(from, to) {
   if (!DAY.test(from) || !DAY.test(to)) throw err(400, "Choose the start and end dates.");
   const out = [];
@@ -269,7 +278,10 @@ export function guessKind(unit) {
 export async function handleBookings(req, res, parts, user, send, jsonBody, url) {
   const a = parts[2];
   const canEdit = user.role === "master" || await hasAccess(pool, user, "bookings", "edit");
-  if (req.method === "GET" && a === "rooms") return send(res, 200, { rooms: await rooms(), canEdit, canManage: user.role === "master" || await hasAccess(pool, user, "bookings", "manage") });
+  if (req.method === "GET" && a === "rooms") {
+    const groups = await roomGroups();
+    return send(res, 200, { rooms: groups.flatMap(g => g.rooms), groups, canEdit, canManage: user.role === "master" || await hasAccess(pool, user, "bookings", "manage") });
+  }
   if (req.method === "GET" && a === "check") {
     const q = url.searchParams;
     const list = String(q.get("rooms") || "").split("|").filter(Boolean);
@@ -284,18 +296,34 @@ export async function handleBookings(req, res, parts, user, send, jsonBody, url)
     const today = iso(new Date(Date.now() - new Date().getTimezoneOffset() * 60000));
     const from = DAY.test(q.get("from") || "") ? q.get("from") : today;
     const to = DAY.test(q.get("to") || "") ? q.get("to") : iso(new Date(Date.parse(`${from}T00:00:00Z`) + 13 * 86400000));
-    return send(res, 200, { bookings: await listBookings(from, to, q.get("all") === "1"), from, to, canEdit, rooms: await rooms() });
+    const groups = await roomGroups(), where = groupOfRoom(groups);
+    const list = (await listBookings(from, to, q.get("all") === "1")).map(x => ({ ...x, place: where.get(x.room) || "" }));
+    return send(res, 200, { bookings: list, from, to, canEdit, rooms: groups.flatMap(g => g.rooms), groups });
   }
   if (req.method !== "POST") throw err(404, "Not found");
   const b = await jsonBody(req);
 
   if (a === "rooms") {
     if (!(user.role === "master" || await hasAccess(pool, user, "bookings", "manage"))) throw err(403, "Only people who manage Bookings can change the rooms.");
-    const list = [...new Set((Array.isArray(b.rooms) ? b.rooms : []).map(r => clean(r, 80)).filter(Boolean))].slice(0, 80);
-    if (!list.length) throw err(400, "Keep at least one room.");
-    await pool.query("INSERT INTO settings (key, value) VALUES ('booking_rooms', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", [JSON.stringify(list)]);
-    await audit(pool, user, "Changed rooms", list.join(", "));
-    return send(res, 200, { rooms: list });
+    // {groups: [{name, rooms}]} (or the old {rooms: [...]} = one section)
+    const src = Array.isArray(b.groups) ? b.groups : [{ name: (await roomGroups())[0]?.name || "Rooms", rooms: b.rooms }];
+    const seen = new Set(), names = new Set(), groups = [];
+    for (const g of src.slice(0, 20)) {
+      const name = clean(g?.name, 60);
+      if (!name) throw err(400, "Give each section a name (the organization, e.g. SGFD or CFD).");
+      if (names.has(name.toLowerCase())) throw err(400, `There are two sections named "${name}".`);
+      names.add(name.toLowerCase());
+      const list = [];
+      for (const r of (Array.isArray(g.rooms) ? g.rooms : []).map(x => clean(x, 80)).filter(Boolean)) {
+        if (seen.has(r.toLowerCase())) throw err(400, `"${r}" is listed twice. Room names must be different in every section (try "${name} ${r}").`);
+        seen.add(r.toLowerCase()); list.push(r);
+      }
+      groups.push({ name, rooms: list.slice(0, 80) });
+    }
+    if (!groups.some(g => g.rooms.length)) throw err(400, "Keep at least one room.");
+    await pool.query("INSERT INTO settings (key, value) VALUES ('booking_rooms', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", [JSON.stringify({ groups })]);
+    await audit(pool, user, "Changed rooms", groups.map(g => `${g.name}: ${g.rooms.join(", ")}`).join("; "));
+    return send(res, 200, { rooms: groups.flatMap(g => g.rooms), groups });
   }
 
   // Rotations: bookings editors, and the person who asked for the room

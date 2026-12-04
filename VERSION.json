@@ -1,6 +1,7 @@
 {
-  "version": "2026.12.04.1",
+  "version": "2026.12.04.2",
   "notes": [
+    "Training › Rooms & drill fields (people who manage Bookings): classrooms and drill fields in sections by organization (SGFD, CFD ...). Anyone who books rooms can book any of them; Classroom bookings has a \"Whose rooms\" filter and shows whose room each booking is in, and the Facility & Resource Request offers every section's rooms.",
     "User Management › Accounts & sign-in › Import people: add the whole department from a spreadsheet (First name, Last name, Email, Shift = A/B/C, Comms A–D or Admin; optional Division, Employee #, Job title, Station, Phone). Everyone gets an account with no password, so their records attach now; when they request an account with the same email it goes to the approval list as that person. Optionally emails each new person a link to set their password.",
     "PIAL tracker: training now comes from the Training section (Training › Import from FireWorks) when the tracker has no training imports of its own, so 580 training shows without importing twice. People are matched to the PIAL membership roster by name, so nobody needs an account yet. Scorecard › Where the numbers come from says how many records were used and how many names aren't on the PIAL roster.",
     "Training: the state Ethics, Sexual harassment prevention and Cybersecurity courses now come in from FireWorks' Personnel Incident and Training Records (Training › Import from FireWorks) and show as done once taken. FireWorks lists the harassment assignment as 3,113 hours; those lines are kept as completions with 0 hours.",

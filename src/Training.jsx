@@ -511,7 +511,7 @@ function RotationEditor({ b, apparatus, toast, onSaved, onCancel }) {
 const timeToMin = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + m; };
 const minToTime = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-function BookForm({ rooms, toast, onDone, onCancel }) {
+function BookForm({ rooms, groups, toast, onDone, onCancel }) {
   const [f, setF] = useState({ rooms: [], from: todayISO(), to: "", start: "08:00", end: "12:00", title: "", attendees: "", notes: "", needsRotation: false });
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   async function save() {
@@ -529,9 +529,15 @@ function BookForm({ rooms, toast, onDone, onCancel }) {
         <label><span style={label}>Attendees</span><input aria-label="Attendees" type="number" style={inputStyle} value={f.attendees} onChange={e => set("attendees", e.target.value)} /></label>
       </div>
       <div style={{ marginTop: 10 }}><span style={label}>Rooms</span>
-        <div role="group" aria-label="Rooms" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {rooms.map(r => <label key={r} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 13, padding: "3px 8px", border: `1px solid ${f.rooms.includes(r) ? BLUE : LINE}`, borderRadius: 999, cursor: "pointer" }}>
-            <input type="checkbox" checked={f.rooms.includes(r)} onChange={() => set("rooms", f.rooms.includes(r) ? f.rooms.filter(x => x !== r) : [...f.rooms, r])} style={{ margin: 0 }} />{r}</label>)}
+        <div role="group" aria-label="Rooms" style={{ display: "grid", gap: 8 }}>
+          {(groups?.length ? groups : [{ name: "", rooms }]).filter(g => g.rooms.length).map(g => (
+            <div key={g.name || "rooms"}>
+              {groups?.length > 1 && <div style={{ fontSize: 12, fontWeight: 800, color: INK_SOFT, margin: "2px 0 4px" }}>{g.name}</div>}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {g.rooms.map(r => <label key={r} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 13, padding: "3px 8px", border: `1px solid ${f.rooms.includes(r) ? BLUE : LINE}`, borderRadius: 999, cursor: "pointer" }}>
+                  <input type="checkbox" checked={f.rooms.includes(r)} onChange={() => set("rooms", f.rooms.includes(r) ? f.rooms.filter(x => x !== r) : [...f.rooms, r])} style={{ margin: 0 }} />{r}</label>)}
+              </div>
+            </div>))}
         </div></div>
       <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13.5, marginTop: 10 }}><input type="checkbox" checked={f.needsRotation} onChange={e => set("needsRotation", e.target.checked)} /> Needs an apparatus rotation</label>
       <label style={{ display: "block", marginTop: 8 }}><span style={label}>Notes</span><input aria-label="Notes" style={inputStyle} value={f.notes} onChange={e => set("notes", e.target.value)} /></label>
@@ -540,10 +546,51 @@ function BookForm({ rooms, toast, onDone, onCancel }) {
   );
 }
 
+// Rooms and drill fields in sections by organization (SGFD, CFD ...). Everyone can book any of them; each booking shows whose it is.
+function RoomsPage({ toast }) {
+  const [groups, setGroups] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => { call("/bookings/rooms").then(r => setGroups(r.groups.map(g => ({ name: g.name, text: g.rooms.join("\n") }))), e => toast(e.message)); }, []);
+  if (!groups) return <div style={{ color: INK_SOFT, padding: 16 }}>Loading…</div>;
+  const set = (i, k, v) => { setGroups(gs => gs.map((g, j) => (j === i ? { ...g, [k]: v } : g))); setDirty(true); };
+  const move = (i, by) => { setGroups(gs => { const n = [...gs]; const [g] = n.splice(i, 1); n.splice(i + by, 0, g); return n; }); setDirty(true); };
+  async function save() {
+    try {
+      const r = await call("/bookings/rooms", { groups: groups.map(g => ({ name: g.name, rooms: g.text.split("\n").map(x => x.trim()).filter(Boolean) })) });
+      setGroups(r.groups.map(g => ({ name: g.name, text: g.rooms.join("\n") }))); setDirty(false); toast("Rooms saved.");
+    } catch (e) { toast(e.message); }
+  }
+  return (
+    <div style={{ display: "grid", gap: 12, maxWidth: 860 }}>
+      <div style={{ fontSize: 13, color: INK_SOFT }}>One section per organization, so everyone can see whose classroom or drill field it is. Anyone who books rooms can
+        book any of them (shared drill fields and joint training). Room names have to be different in every section; they also fill the room
+        choices on the Facility &amp; Resource Request form. Renaming a room doesn't change bookings already made under the old name.</div>
+      {groups.map((g, i) => (
+        <div key={i} style={cardStyle} aria-label={`Section ${g.name || i + 1}`}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <label style={{ flex: 1, minWidth: 200 }}><span style={label}>Organization</span>
+              <input aria-label={`Section ${i + 1} name`} style={inputStyle} value={g.name} placeholder="e.g. SGFD or CFD" onChange={e => set(i, "name", e.target.value)} /></label>
+            <button style={btn("ghost")} disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">↑</button>
+            <button style={btn("ghost")} disabled={i === groups.length - 1} onClick={() => move(i, 1)} aria-label="Move down">↓</button>
+            <button style={{ ...btn("ghost"), color: BRICK }} onClick={() => { if (!g.text.trim() || window.confirm(`Remove the ${g.name || "unnamed"} section and its rooms?`)) { setGroups(gs => gs.filter((_, j) => j !== i)); setDirty(true); } }}>Remove section</button>
+          </div>
+          <label style={{ display: "block", marginTop: 8 }}><span style={label}>Classrooms, drill fields and other places (one per line)</span>
+            <textarea aria-label={`Section ${i + 1} rooms`} rows={Math.min(14, Math.max(4, g.text.split("\n").length + 1))} style={{ ...inputStyle, fontFamily: "inherit" }} value={g.text} onChange={e => set(i, "text", e.target.value)} /></label>
+        </div>))}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button style={btn("outline")} onClick={() => { setGroups(gs => [...gs, { name: "", text: "" }]); setDirty(true); }}><Plus size={14} /> Add an organization</button>
+        <button style={btn("primary")} disabled={!dirty} onClick={save}>Save rooms</button>
+      </div>
+    </div>
+  );
+}
+
 function BookingsPage({ me, toast, initDay }) {
   const [from, setFrom] = useState(() => initDay || todayISO());
   const [d, setD] = useState(null), [apparatus, setApparatus] = useState([]);
   const [booking, setBooking] = useState(false), [rot, setRot] = useState(null), [showCancelled, setShowCancelled] = useState(false);
+  const [place, setPlace] = useState(() => { try { return localStorage.getItem("sgfd-booking-place") || ""; } catch { return ""; } });
+  const pickPlace = v => { setPlace(v); try { localStorage.setItem("sgfd-booking-place", v); } catch { /* per-browser only */ } };
   const to = addDays(from, 13);
   const load = () => call(`/bookings?from=${from}&to=${to}${showCancelled ? "&all=1" : ""}`).then(setD, e => toast(e.message));
   useEffect(() => { load(); }, [from, showCancelled]);
@@ -563,13 +610,18 @@ function BookingsPage({ me, toast, initDay }) {
         <button style={btn("outline")} onClick={() => setFrom(addDays(from, 7))}>Week ›</button>
         <button style={btn("ghost")} onClick={() => setFrom(todayISO())}>Today</button>
         <label style={{ fontSize: 13, display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)} /> Show cancelled</label>
+        {(d.groups || []).length > 1 && (
+          <select aria-label="Whose rooms" style={{ ...inputStyle, width: "auto" }} value={place} onChange={e => pickPlace(e.target.value)}>
+            <option value="">Every organization's rooms</option>
+            {d.groups.map(g => <option key={g.name} value={g.name}>{g.name} rooms and drill fields</option>)}
+          </select>)}
         <span style={{ flex: 1 }} />
         {d.canEdit && !booking && <button style={btn("primary")} onClick={() => setBooking(true)}><Plus size={14} /> Book a room</button>}
       </div>
       <div style={{ fontSize: 12.5, color: INK_SOFT }}>Rooms are requested with the <b>Facility &amp; Resource Request</b> form (Forms › Requests). A room is held as soon as the form is sent and can't be double-booked; it's confirmed when the form is marked Approved.</div>
-      {booking && <BookForm rooms={d.rooms} toast={toast} onCancel={() => setBooking(false)} onDone={() => { setBooking(false); load(); }} />}
+      {booking && <BookForm rooms={d.rooms} groups={d.groups} toast={toast} onCancel={() => setBooking(false)} onDone={() => { setBooking(false); load(); }} />}
       {days.map(day => {
-        const list = d.bookings.filter(b => b.day === day);
+        const list = d.bookings.filter(b => b.day === day && (!place || !(d.groups || []).some(g => g.name === place) || b.place === place));
         if (!list.length) return null;
         return (
           <div key={day} style={cardStyle}>
@@ -582,7 +634,7 @@ function BookingsPage({ me, toast, initDay }) {
                     <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums", minWidth: 92 }}>{b.start.replace(":", "")}–{b.end.replace(":", "")}</span>
                     <div style={{ flex: 1, minWidth: 220 }}>
                       <div style={{ fontWeight: 700 }}>{b.title}</div>
-                      <div style={{ fontSize: 12.5, color: INK_SOFT }}>{b.room} · {b.contact}{b.division ? ` · ${b.division}` : ""}{b.attendees ? ` · ${b.attendees} people` : ""}
+                      <div style={{ fontSize: 12.5, color: INK_SOFT }}>{b.room}{(d.groups || []).length > 1 && b.place ? ` (${b.place})` : ""} · {b.contact}{b.division ? ` · ${b.division}` : ""}{b.attendees ? ` · ${b.attendees} people` : ""}
                         {b.from !== b.to ? ` · ${pretty(b.from)} – ${pretty(b.to)}` : ""}</div>
                       {b.rotations.length > 0 && (
                         <div style={{ fontSize: 12.5, marginTop: 4, display: "grid", gap: 2 }}>
@@ -629,6 +681,8 @@ export default function TrainingModule({ onBack, init }) {
   const [views, setViews] = useState(null), [todo, setTodo] = useState(null), [drill, setDrill] = useState(init?.drill ? { id: init.drill } : null), [company, setCompany] = useState(null);
   const loadViews = () => { call("/training/views").then(setViews, () => {}); call("/training/todo").then(setTodo, () => {}); };
   useEffect(() => { loadViews(); }, []);
+  const [roomsInfo, setRoomsInfo] = useState(null);
+  useEffect(() => { call("/bookings/rooms").then(setRoomsInfo, () => {}); }, []);
 
   const nav = [
     { key: "mine", label: "My training", icon: GraduationCap, group: "Training hours" },
@@ -642,6 +696,7 @@ export default function TrainingModule({ onBack, init }) {
     ...(acc.view ? [{ key: "roster", label: "Roster history", icon: History, group: "PIAL" }, { key: "pial", label: "PIAL estimate", icon: BarChart3, group: "PIAL" }] : []),
     { key: "bookings", label: "Classroom bookings", icon: School, group: "Facilities" },
     { key: "apparatus", label: "Apparatus", icon: Truck, group: "Facilities" },
+    ...(roomsInfo?.canManage ? [{ key: "rooms", label: "Rooms & drill fields", icon: Building2, group: "Facilities" }] : []),
     ...(acc.manage ? [{ key: "settings", label: "Requirements & settings", icon: Settings, group: "Admin" }, { key: "skills", label: "Skills & roles", icon: Award, group: "Admin" }] : []),
   ];
   const go = k => { setTab(k); setPerson(null); setDrill(null); setCompany(null); if (k === "drills") loadViews(); };
@@ -679,9 +734,10 @@ export default function TrainingModule({ onBack, init }) {
   else if (tab === "settings") page = <SettingsPage d={d} toast={toast} onDone={load} />;
   else if (tab === "bookings") page = <BookingsPage me={d.me} toast={toast} initDay={init?.day} />;
   else if (tab === "apparatus") page = <ApparatusPage toast={toast} />;
+  else if (tab === "rooms" && roomsInfo?.canManage) page = <RoomsPage toast={toast} />;
 
   const titles = { mine: "My training", crew: "Today's crew", everyone: "Everyone's training", enter: "Enter training hours", import: "Import from FireWorks",
-    settings: "Requirements & settings", bookings: "Classroom bookings", apparatus: "Apparatus", drills: "Drills", logdrill: "Log a drill", proficiency: "Proficiency",
+    settings: "Requirements & settings", bookings: "Classroom bookings", apparatus: "Apparatus", rooms: "Rooms & drill fields", drills: "Drills", logdrill: "Log a drill", proficiency: "Proficiency",
     company: "Company training", shift: "Shift training", roster: "Grading-year roster", pial: "PIAL training estimate", skills: "Skills & roles" };
   return (
     <AppShell section="Training" nav={nav} active={tab} onNav={go} onHome={onBack}>

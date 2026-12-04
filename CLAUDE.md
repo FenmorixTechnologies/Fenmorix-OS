@@ -606,6 +606,12 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   refused, with second-choice tip); stage handler -> `bookingStage` (approveStage/releaseStage). `upgradeFacilityForm()` (seedForms) swaps
   the old "times" text field for start_time/end_time and adds `booking`, once. Forms.jsx `BookingPanel` checks live. Access section `bookings`.
   YourDay.jsx `BookingsWidget` (id "bookings" in DEFAULT_ORDER).
+- Rooms by organization (12/2026, no migration; first step toward SGFD + CFD on one install): settings 'booking_rooms' = {groups: [{name, rooms}]}
+  (old plain array = one section named brand().short). bookings.js `roomGroups()`, `rooms()` = flat list (names unique across sections; bookings
+  store the name), GET list/rooms return `groups` and each booking's `place`; POST rooms {groups} (bookings manage). forms.js allDefs() swaps a
+  booking form's rooms/alt field options for the current list. UI Training.jsx `RoomsPage` (nav "Rooms & drill fields", canManage), BookForm
+  grouped, BookingsPage "Whose rooms" filter (localStorage sgfd-booking-place). Tests: e2e70. CFD schedules with CrewSense (Pro plan API:
+  POST /oauth/access_token client_credentials, GET /schedule, /v1/users, /time_offs) -> a crewsense.js twin of aladtec.js once CFD has keys.
 - `server/training.js` `/api/training`: requirements in `training_settings.data` (`DEFAULT_REQUIREMENTS`: ISO with divisions
   suppression|operations, LA state, NREMT with `holders`); `counts` = "iso:<kind>" (FireWorks subject via `subjectKind`, then catmap, then
   pial.js `guessCategory`) or words in certification/subject/title; `monthlyCap`; periods month|quarter|year|2years; `pace` for year ones.

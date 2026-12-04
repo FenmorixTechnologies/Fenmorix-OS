@@ -124,6 +124,17 @@ const defJson = d => ({
 });
 async function allDefs(c = pool) {
   const r = await c.query("SELECT * FROM form_definitions ORDER BY category, sort_order, title");
+  // A booking form's room choices are the current Rooms & drill fields list (every organization's sections), not the options saved
+  // with the form, so rooms added later (another department's classrooms) can be requested
+  if (r.rows.some(d => d.settings?.booking)) {
+    let list = null;
+    try { list = await (await import("./bookings.js")).rooms(c); } catch { /* bookings left out of this package */ }
+    if (list?.length) for (const d of r.rows) {
+      const m = d.settings?.booking;
+      if (!m) continue;
+      d.fields = (d.fields || []).map(f => f.key === m.rooms ? { ...f, options: list } : f.key === m.alt ? { ...f, options: ["None", ...list] } : f);
+    }
+  }
   return new Map(r.rows.map(d => [d.key, d]));
 }
 
