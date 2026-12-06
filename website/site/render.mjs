@@ -61,7 +61,7 @@ ${cta ? `<section class="cta"><div class="wrap"><h2>See it with your own organiz
 <div class="cols">
 <div><h2>Solutions</h2><ul>${ind}</ul></div>
 <div><h2>Product</h2><ul><li><a href="/modules">All modules</a></li><li><a href="/#build">Build your system</a></li><li><a href="/security">Security</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/hosting">Hosting</a></li></ul></div>
-<div><h2>Company</h2><ul><li><a href="/partners/avexon">Avexon partnership</a></li><li><a href="/contact">Contact us</a></li><li><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></li><li><a href="https://portal.fenmorix.com">Client login</a></li></ul></div>
+<div><h2>Company</h2><ul><li><a href="/partners/avexon">Avexon partnership</a></li><li><a href="/contact">Contact us</a></li><li><a href="mailto:michael@fenmorix.com">michael@fenmorix.com</a></li><li><a href="https://portal.fenmorix.com">Client login</a></li><li><a href="https://www.facebook.com/fenmorix" rel="me noopener">Facebook</a></li></ul></div>
 <div><h2>Mailing address</h2><address>Fenmorix Technologies, LLC<br>PO Box 77123<br>Baton Rouge, LA 70879</address></div>
 </div>
 <div class="base"><img src="/assets/logo.png" width="450" height="102" alt="Fenmorix Technologies"><span>© Fenmorix Technologies, LLC</span></div>

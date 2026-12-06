@@ -1425,6 +1425,9 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
   "Website message: <org>" once the office runs this version). Top bar "Contact us" replaced "Email us". Fenmorix OS tagline is now
   "MODULAR OPERATING SYSTEM" (server/brand.js; public/brand-fenmorix/brand-wordmark.png redrawn: old words painted out, Montserrat SemiBold
   sheared 0.2, silver gradient). A big constant goes up through a scratch KV namespace in sha-checked pieces, then is inserted after FXW.
+- Facebook (12/06/2026): Page "Fenmorix Technologies" at https://www.facebook.com/fenmorix (Software Company; PO Box, phone, email,
+  fenmorix.com). Linked in every page footer (render.mjs Company list, parts/body.html nav) and JSON-LD Organization sameAs.
+  Deployed sha 04f8357b... (exact-anchor edits on the live script, checked against main first).
 - Email (11/28/2026): fenmorix.com mail is Microsoft 365 from GoDaddy (MX outlook, SPF "v=spf1 include:secureserver.net -all" = GoDaddy's
   documented value for 365, DMARC p=quarantine, 365 DKIM CNAMEs). Sending from the app = Amazon SES us-east-2 (account "Happy Path"
   344293002027): domain identity fenmorix.com (Easy DKIM 2048: three <token>._domainkey CNAMEs -> <token>.dkim.amazonses.com) + custom

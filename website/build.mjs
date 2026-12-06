@@ -16,7 +16,7 @@ const schema = {
   "@context": "https://schema.org",
   "@graph": [
     { "@type": "Organization", "@id": SITE + "/#org", name: "Fenmorix Technologies, LLC", alternateName: "Fenmorix", url: SITE + "/",
-      logo: SITE + "/assets/logo.png", email: "michael@fenmorix.com",
+      logo: SITE + "/assets/logo.png", email: "michael@fenmorix.com", sameAs: ["https://www.facebook.com/fenmorix"],
       address: { "@type": "PostalAddress", streetAddress: "PO Box 77123", addressLocality: "Baton Rouge", addressRegion: "LA", postalCode: "70879", addressCountry: "US" } },
     { "@type": "WebSite", "@id": SITE + "/#site", name: "Fenmorix Technologies", url: SITE + "/", publisher: { "@id": SITE + "/#org" }, inLanguage: "en-US" },
     { "@type": "SoftwareApplication", "@id": SITE + "/#os", name: "Fenmorix OS", applicationCategory: "BusinessApplication", operatingSystem: "Web browser",
