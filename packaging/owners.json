@@ -237,13 +237,13 @@
   "sales"
  ],
  "server/books.js": [
-  "sales"
+  "books"
  ],
  "src/Books.jsx": [
-  "sales"
+  "books"
  ],
  "src/booksShared.js": [
-  "sales"
+  "books"
  ],
  "server/hub.js": [
   "sales"
@@ -271,5 +271,14 @@
  ],
  "src/family/Family.jsx": [
   "gradebook"
+ ],
+ "server/bids.js": [
+  "bids"
+ ],
+ "src/Bids.jsx": [
+  "bids"
+ ],
+ "src/bidsShared.js": [
+  "bids"
  ]
 }

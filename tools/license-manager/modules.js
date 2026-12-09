@@ -78,7 +78,11 @@ export const MODULES = [
   { key: "links", name: "Quick Links & Shared Logins", group: "Workflow", tiles: ["links"], api: ["links"], collections: [], optIn: true,
     desc: "The websites the team uses every day, one click away; shared logins encrypted, shown only to the people chosen, every view logged." },
   // Vendor's own tools: only on Fenmorix Technologies' office install (a license naming "sales"); never in a customer package
-  { key: "sales", name: "Clients & Quotes", group: "Vendor tools", tiles: ["sales", "books"], api: ["sales", "books", "hub", "clientportal"], collections: [], optIn: true, vendor: true,
+  { key: "books", name: "Expenses & Deductions", group: "Finance & Purchasing", tiles: ["books"], api: ["books"], collections: [], optIn: true,
+    desc: "Business expenses with receipts read automatically, mileage and vehicles, home office, monthly bills, and the year-end packet for the accountant." },
+  { key: "bids", name: "Clients & Bids", group: "Finance & Purchasing", tiles: ["bids"], api: ["bids"], collections: [], optIn: true,
+    desc: "Client list with contacts, your own price list, bids and quotes with markup, tax and due dates, printed on your letterhead; won / lost tracking and win rate." },
+  { key: "sales", name: "Clients & Quotes", group: "Vendor tools", tiles: ["sales"], api: ["sales", "hub", "clientportal"], collections: [], optIn: true, vendor: true, needs: ["books", "bids"],
     desc: "Client book with contacts and a secure vault for their server logins, price book, quote calculator, printable quotes and spec sheets, work log." },
 ];
 
@@ -114,7 +118,7 @@ export const TILE_LABELS = [
   { key: "pial", label: "PIAL Tracker" }, { key: "board", label: "Board Report" }, { key: "stats", label: "Comms Statistics" },
   { key: "sick", label: "Sick Leave" }, { key: "fireprev", label: "Fire Prevention" }, { key: "investigations", label: "Investigations" },
   { key: "audit", label: "Audit Log" }, { key: "users", label: "User Management" },
-  { key: "gradebook", label: "Gradebook" }, { key: "spot", label: "Spot Prices" }, { key: "links", label: "Quick Links" }, { key: "sales", label: "Clients & Quotes" }, { key: "books", label: "Expenses & Deductions" },
+  { key: "gradebook", label: "Gradebook" }, { key: "spot", label: "Spot Prices" }, { key: "links", label: "Quick Links" }, { key: "sales", label: "Clients & Quotes" }, { key: "books", label: "Expenses & Deductions" }, { key: "bids", label: "Clients & Bids" },
 ];
 
 // ---- Main menu groups (Home side bar). Masters rearrange them in User Management › Organization › Main menu (org.json "menu").
@@ -126,7 +130,7 @@ export const MENU_GROUPS = [
   { name: "Learning & development", keys: ["training", "evals"] },
   { name: "Emergencies & operations", keys: ["recall", "command", "imt", "callalerts", "recordings", "investigations", "fireprev"] },
   { name: "Reports & analytics", keys: ["stats", "board", "pial", "audit"] },
-  { name: "Business office", keys: ["sales", "books"] },
+  { name: "Business office", keys: ["sales", "bids", "books"] },
   { name: "Administration", keys: ["users"] },
 ];
 const MENU_KEY = /^[a-z][a-z0-9_-]{0,39}$/;

@@ -1,4 +1,4 @@
-// Expenses & Deductions (tile "books", vendor module "sales"): the business's expenses by Schedule C line, mileage log, vehicles, home
+// Expenses & Deductions (tile "books", module "books"; the office gets it through "sales"): the business's expenses by Schedule C line, mileage log, vehicles, home
 // office, monthly bills, receipts (photo or PDF; optional reading by Claude) and the accountant's packet (PDF with receipts, CSV).
 // Server: server/books.js. Math: src/booksShared.js (same summary as the server's PDF). Never shipped to customers (packaging/owners.json).
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -338,11 +338,11 @@ function ExportPage({ d, year }) {
     <Card title="Also bring your accountant">
       <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, color: INK, lineHeight: 1.6 }}>
         <li>Income: every 1099-NEC / 1099-K, and the business bank statements for the year (clients' payments).</li>
-        <li>Federal and Louisiana estimated tax payments you made (dates and amounts).</li>
+        <li>Federal and state estimated tax payments you made (dates and amounts).</li>
         <li>Health insurance premiums you paid yourself (self-employed deduction, not Schedule C).</li>
         <li>Retirement contributions (SEP-IRA or Solo 401(k)).</li>
         <li>Big purchases (computers, equipment, a vehicle) with dates placed in service, for depreciation or Section 179.</li>
-        <li>Louisiana LLC annual report fee and any local occupational license. If your address is now inside the City of St. George, say so: it changes local sales tax and licensing, not the federal return.</li>
+        <li>Your state's LLC or business annual report fee and any local occupational license. If your business moved or your city changed, say so: it can change local sales tax and licensing.</li>
       </ul>
     </Card>
   </>;
@@ -355,7 +355,7 @@ function SettingsPage({ d, year, toast, reload, canManage }) {
   return <>
     <Card title="Business details (printed on the packet)">
       <div style={grid(190)}>{B("name", "Business name")}{B("owner", "Owner")}{B("entity", "Tax setup")}{B("address", "Street address", true)}{B("city", "City")}{B("state", "State")}{B("zip", "ZIP")}{B("accountant", "Accountant")}{B("accountantEmail", "Accountant's email")}</div>
-      <Note>The City of St. George is now its own city. If your address is inside its limits, use St. George as the city (it matters for local sales tax and licenses; your federal Schedule C is the same either way). Don't put tax ID or bank numbers here.</Note>
+      <Note>Use the city your business address is legally in (it matters for local sales tax and licenses). Don't put tax ID or bank numbers here.</Note>
     </Card>
     <Card title="IRS standard mileage rate">
       <div style={grid(150)}>{years.map(y => <Field key={y} label={`${y} ($ per mile)`}><input aria-label={`Mileage rate ${y}`} type="number" step="0.005" style={inp} disabled={!canManage} value={rates[y] ?? ""} onChange={e => setRates({ ...rates, [y]: e.target.value })} /></Field>)}</div>

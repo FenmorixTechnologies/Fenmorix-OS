@@ -1292,6 +1292,24 @@ single-file Claude artifact for St. George, moved to a real app: Postgres-backed
 - Cloudflare: portal.fenmorix.com must NOT sit behind the office's Access app; add its DNS only after the office runs a version with
   PORTAL_HOST set (before that the name would show the office app). SSL mode is Full (not strict), so the office's certificate works.
 
+## Clients & Bids + Expenses & Deductions as sellable modules (12/2026, migration 069)
+- Michael (12/08/2026): sell the office back end to businesses that bid. src/modules.js: `books` (Expenses & Deductions) and `bids` (Clients & Bids) are
+  their own optIn modules (group Finance & Purchasing, not vendor); vendor module `sales` now has tiles ["sales"], api sales/hub/clientportal and
+  `needs: ["books", "bids"]`, so the office license (sales) still turns both on with no new license. packaging/owners.json: books files -> "books",
+  bids files -> "bids" (office, sandbox and any licensed customer get the real files; others stand-ins). Hub, portal and Fenmorix price-book quoting
+  stay vendor-only. tools/license-manager/modules.js is a copy of src/modules.js (keep in step: issue refuses unknown modules). Books wording made
+  generic (no St. George / Louisiana notes); business name defaults to brand().org.
+- `server/bids.js` (routes in the header) + `src/bidsShared.js` (STATUSES, cleanLine, totals: price wins else cost × (1+markup%), options outside
+  the total, discount before tax shared by taxable share; margin) + `src/Bids.jsx` (Overview stats/win rate, Open/Won/Lost/All, BidEditor with
+  price-list picker, sections/notes/options, live totals + internal margin, Mark sent / Won / Lost (who won, why) / No bid, Copy, Print / PDF =
+  GET /api/bids/:id/print HTML with CSP, letterhead from settings + org-logo when uploaded; ClientList/ClientView with work log; PriceList; Settings).
+  Tables bid_clients, bid_items, bids (number <PREFIX>-YYYY-NNNN under an advisory lock, totals recomputed server-side, decided bids locked, editing
+  a sent bid bumps revision, managers can reopen), bid_activity. Settings key 'bids' {letterhead, terms, taxRate, validDays, prefix, markup, units}.
+  Access section `bids` view/edit/manage. Your Day `BidsWidget` (id "bids": open bids due within 14 days). Audit module "Clients & Bids".
+  Pricing: MODULE_PRICES.books / .bids. Tests: tests/e2e71.mjs via run-bids.sh (36; license tests/keys/bids.lic = messaging, timeclock, books, bids).
+- e2e39 fails at "a firefighter can't open Fire Prevention" on the code before this change too (pre-existing).
+- Business marketing reels (12/2026): /tmp/claude-0/reelbiz (seed.mjs/seed2.mjs = fictional "Bayou Supply Co.", cap*.mjs captures, render_biz.py).
+
 ## Website (11/2026)
 - `website/` (not shipped; packaging copies only SHIP): Fenmorix Technologies' own marketing site, one page (index.html + assets/), dark navy +
   Fenmorix orange, Barlow Condensed / Barlow (Google Fonts), hero = interactive module "switchboard" with Fire department / Business presets,

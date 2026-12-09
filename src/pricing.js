@@ -30,6 +30,8 @@ export const MODULE_PRICES = {
   helpdesk:       { flat: { s: 500,  m: 1200, l: 2200 }, user: 1,   impl: 0.5, edu: { s: 600, m: 2200, l: 4500 } },
   gear:           { flat: { s: 500,  m: 1100, l: 2100 }, user: 1,   impl: 1, edu: { s: 600, m: 2200, l: 4500 } },
   links:          { flat: { s: 300,  m: 600,  l: 1200 }, user: 0.5, impl: 0.5, edu: { s: 300, m: 800, l: 1600 } },
+  books:          { flat: { s: 600,  m: 900,  l: 1500 }, user: 1,   impl: 0.5, segments: ["biz"] },
+  bids:           { flat: { s: 1500, m: 3000, l: 6000 }, user: 3,   impl: 1,   segments: ["biz", "gov"] },
   activecalls:    { flat: { s: 1000, m: 2400, l: 4400 }, user: 2,   impl: 1.5, segments: ["ps", "gov"] },
   callalerts:     { flat: { s: 500,  m: 1200, l: 2200 }, user: 1,   impl: 0.5, segments: ["ps", "gov"] },
   command:        { flat: { s: 1200, m: 2800, l: 5200 }, user: 3,   impl: 1.5, edu: { s: 1000, m: 3200, l: 6200 } },

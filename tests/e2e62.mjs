@@ -145,7 +145,7 @@ check("receipt reading explains it's off", rd.status === 503 && /by hand/.test(r
 
 // ---- Settings ----
 const st = await api("/api/books/settings", { rates: { [Y]: 0.7 }, business: { owner: "Michael Owner", accountantEmail: "cpa@example.org" } });
-check("settings saved", st.status === 200 && st.body.settings.rates[Y] === 0.7 && st.body.settings.business.city === "Baton Rouge");
+check("settings saved", st.status === 200 && st.body.settings.rates[Y] === 0.7 && st.body.settings.business.city === "" && st.body.settings.business.name === "Fenmorix Technologies");
 s = (await api(`/api/books?year=${Y}`)).body.summary;
 check("new rate used", s.rate === 0.7 && s.lines.find(x => x.line === "9")?.deductible === 80, JSON.stringify(s.lines.find(x => x.line === "9")));
 

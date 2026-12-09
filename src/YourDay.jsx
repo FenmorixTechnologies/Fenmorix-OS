@@ -4,7 +4,7 @@ import { BRAND } from "./brand.js";
 import { tileOn, moduleOn } from "./licensing.js";
 // Your Day widgets belong to the section their button opens (hidden when that module isn't licensed)
 const SHIFT_MODULES = ["leave", "forceback", "activecalls", "command", "recall", "training", "callout", "stats"];
-const WIDGET_TILE = { gradebook: "gradebook", clientportal: "sales", schedule: "schedule", spot: "spot", links: "links", time: "timetracker", oncall: "callout", messages: "messages", bookings: "training", offwork: "offwork", meetings: "meetings", forms: "forms", tickets: "helpdesk", reqs: "procurement" };
+const WIDGET_TILE = { bids: "bids", gradebook: "gradebook", clientportal: "sales", schedule: "schedule", spot: "spot", links: "links", time: "timetracker", oncall: "callout", messages: "messages", bookings: "training", offwork: "offwork", meetings: "meetings", forms: "forms", tickets: "helpdesk", reqs: "procurement" };
 import {
   cardStyle, btn, loadShared, money, reqAmount, waitingSummary, canMarkReqPaid, coversDivision,
 } from "./App.jsx";
@@ -417,6 +417,7 @@ export default function YourDayPanel({ data: d, onOpen }) {
           <LinksWidget onOpen={onOpen} />
           <ClientRequestsWidget onOpen={onOpen} />
           <GradebookWidget onOpen={onOpen} />
+          <BidsWidget onOpen={onOpen} />
           <Widget id="meetings" icon={Calendar} tint={SAGE} title="Meetings today" action="Meetings" onAction={() => onOpen("meetings")}>
             {d.todaysMeetings.length === 0 && <Empty>No meetings today.</Empty>}
             {d.todaysMeetings.map(m => (
@@ -519,7 +520,7 @@ function OnDutyWidget({ onOpen }) {
 
 // ---- Widget layout: order + collapsed, saved to the person's profile (/api/prefs "yourDay") ----
 const WidgetLayout = createContext(null);
-const DEFAULT_ORDER = ["gradebook", "clientportal", "spot", "schedule", "time", "messages", "oncall", "duty", "offwork", "links", "bookings", "meetings", "forms", "tickets", "reqs"];
+const DEFAULT_ORDER = ["gradebook", "clientportal", "bids", "spot", "schedule", "time", "messages", "oncall", "duty", "offwork", "links", "bookings", "meetings", "forms", "tickets", "reqs"];
 function useWidgetLayout() {
   const [saved, setSaved] = useState({ order: [], collapsed: [] });
   const [editing, setEditing] = useState(false);
@@ -750,6 +751,30 @@ function LinksWidget({ onOpen }) {
 }
 
 // Office install only (Clients & Quotes): open support requests from the client portal
+// Clients & Bids: open bids due in the next two weeks (hidden for people without access to bids)
+function BidsWidget({ onOpen }) { return tileOn("bids") ? <BidsBody onOpen={onOpen} /> : null; }
+function BidsBody({ onOpen }) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/bids/widget", { credentials: "same-origin", headers: { "X-SGFD-Background": "1" } })
+      .then(r => (r.ok ? r.json() : null)).then(j => { if (alive) setD(j || false); }, () => {});
+    return () => { alive = false; };
+  }, []);
+  if (d === false) return null;
+  const when = t => { const h = (new Date(t) - Date.now()) / 36e5; return h < 0 ? "past due" : h < 24 ? "today" : h < 48 ? "tomorrow" : new Date(t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); };
+  return (
+    <Widget id="bids" icon={ClipboardList} tint="#1D5FA8" title="Bids due" action="Clients & Bids" onAction={() => onOpen("bids")} count={d?.due?.length || 0}>
+      {!d && <Empty>Loading…</Empty>}
+      {d && !d.due.length && <Empty>No bids due in the next two weeks.{d.waiting ? ` ${d.waiting} sent, waiting on the client.` : ""}</Empty>}
+      {d && d.due.map(b => <button key={b.id} type="button" onClick={() => onOpen("bids")} style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%", background: "none", border: "none", borderBottom: "1px solid #E6EAF0", padding: "6px 0", textAlign: "left", cursor: "pointer" }}>
+        <span style={{ minWidth: 0, display: "grid" }}><Ellipsis style={{ fontWeight: 700, color: INK }}>{b.title}</Ellipsis><Ellipsis style={{ fontSize: 12, color: INK_SOFT }}>{b.number}{b.clientName ? ` · ${b.clientName}` : ""}</Ellipsis></span>
+        <span style={{ fontSize: 12.5, fontWeight: 800, color: new Date(b.dueAt) < Date.now() ? "#C8102E" : "#9A6200", whiteSpace: "nowrap" }}>{when(b.dueAt)}</span></button>)}
+      {d?.open > 0 && <More>{d.open} open bid{d.open === 1 ? "" : "s"} in all</More>}
+    </Widget>
+  );
+}
+
 // Teachers: their classes and how much posted work is past due and not graded yet
 function GradebookWidget({ onOpen }) { return tileOn("gradebook") ? <GradebookBody onOpen={onOpen} /> : null; }
 function GradebookBody({ onOpen }) {

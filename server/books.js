@@ -1,4 +1,4 @@
-// Expenses & Deductions (tile "books"; part of the vendor module "sales", so only on Fenmorix Technologies' office install): business
+// Expenses & Deductions (tile "books", opt-in module "books"; Fenmorix's own office gets it through "sales"): business
 // expenses by Schedule C line, mileage log, vehicles (standard rate or actual costs), home office, monthly bills, receipts, and the
 // accountant's packet (PDF with receipts attached, CSV). Categories and the yearly math: src/booksShared.js. Record keeping, not tax advice.
 //
@@ -21,6 +21,7 @@ import { pool } from "./db.js";
 import { hasAccess } from "./access.js";
 import { isUuid, ROLE_LABEL } from "./collections.js";
 import { askClaude, pdfOrImageContent } from "./documents.js";
+import { brand } from "./brand.js";
 import { CATEGORIES, CATEGORY, DEFAULT_RATES, LINES, money, summarize } from "../src/booksShared.js";
 
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -37,12 +38,13 @@ const RECEIPT_TYPES = { "image/jpeg": "jpg", "image/png": "png", "application/pd
 export const DEFAULT_SETTINGS = {
   rates: DEFAULT_RATES,
   home: {},
-  business: { name: "Fenmorix Technologies, LLC", owner: "", address: "", city: "Baton Rouge", state: "LA", zip: "70817",
+  business: { name: "", owner: "", address: "", city: "", state: "", zip: "",
     entity: "Single-member LLC (Schedule C)", accountant: "", accountantEmail: "" },
 };
 async function settings() {
   const v = (await pool.query("SELECT value FROM settings WHERE key = 'biz_books'")).rows[0]?.value || {};
-  return { rates: { ...DEFAULT_SETTINGS.rates, ...(v.rates || {}) }, home: v.home || {}, business: { ...DEFAULT_SETTINGS.business, ...(v.business || {}) } };
+  const business = { ...DEFAULT_SETTINGS.business, ...(v.business || {}) }; if (!business.name) business.name = brand().org || "";
+  return { rates: { ...DEFAULT_SETTINGS.rates, ...(v.rates || {}) }, home: v.home || {}, business };
 }
 async function audit(user, action, detail) {
   await pool.query(`INSERT INTO audit_log (actor_id, actor_name, actor_role, module, action, detail) VALUES ($1, $2, $3, 'Expenses & Deductions', $4, $5)`,

@@ -178,6 +178,7 @@ async function handleApi(req, res, url) {
   if (parts[1] === "spot") { const { handleSpot } = await import("./spot.js"); return handleSpot(req, res, parts, user, send, url); }
   if (parts[1] === "clientportal") { const { handlePortalAdmin } = await import("./portal.js"); return handlePortalAdmin(req, res, parts, user, send, jsonBody); }
   if (parts[1] === "hub") { const { handleHub } = await import("./hub.js"); return handleHub(req, res, parts, user, send, jsonBody); }
+  if (parts[1] === "bids") { const { handleBids } = await import("./bids.js"); return handleBids(req, res, parts, user, send, jsonBody); }
   if (parts[1] === "books") { const { handleBooks } = await import("./books.js"); return handleBooks(req, res, parts, user, send, jsonBody); }
   if (parts[1] === "sales") { const { handleSales } = await import("./sales.js"); return handleSales(req, res, parts, user, send, jsonBody); }
   if (parts[1] === "links") { const { handleLinks } = await import("./links.js"); return handleLinks(req, res, parts, user, send, jsonBody); }
